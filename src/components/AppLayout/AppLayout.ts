@@ -3,6 +3,7 @@ import type { Router } from "@nexly/router";
 import { user } from "../../modules/user";
 import { NETWORK_ERROR } from "../../modules/errors";
 import { friendRequests } from "../../modules/friendRequests";
+import { readSearch, searchPath } from "../../modules/search";
 import { Header } from "../Header/Header";
 import { Sidebar } from "../Sidebar/Sidebar";
 import type { SidebarSection } from "../Sidebar/Sidebar";
@@ -57,7 +58,13 @@ export class AppLayout {
     const layout = this.#parent.lastElementChild as HTMLElement;
     this.#header = new Header(
       layout.querySelector(".app-layout__header") as HTMLElement,
-      { onLogout: () => this.#logout() },
+      {
+        onLogout: () => this.#logout(),
+        onSearch: (query) => this.#router.navigate(searchPath(
+          query,
+          window.location.pathname === "/search" ? readSearch().tab : "people",
+        )),
+      },
     );
     this.#header.render();
     new Sidebar(

@@ -60,6 +60,15 @@ interface CursorPage {
   next_cursor?: string;
 }
 
+/** Результаты поиска с курсором, который возвращает сервер. */
+interface SearchProfilesResponse extends CursorPage {
+  profiles: ShortProfile[];
+}
+
+interface SearchCommunitiesResponse extends CursorPage {
+  communities: Community[];
+}
+
 /**
  * Страница ленты.
  */
@@ -331,6 +340,20 @@ function postPageQuery(
 }
 
 /**
+ * Строит параметры поискового запроса.
+ * @param query Текст поиска.
+ * @param cursor Курсор из выдачи или пустая строка для первой страницы.
+ * @returns Параметры запроса.
+ */
+function searchQuery(query: string, cursor: string): URLSearchParams {
+  const params = new URLSearchParams({ q: query });
+  if (cursor) {
+    params.set("cursor", cursor);
+  }
+  return params;
+}
+
+/**
  * Запросы к API бэкенда. Каждый возвращает { status, data }, status 0 — сервер недоступен. Изменяющие запросы сами добавляют CSRF-токен текущей сессии.
  */
 export const api = {
@@ -342,6 +365,10 @@ export const api = {
   logout: () => request<null>("POST", "/auth/logout"),
   feed: (cursor: string, limit: number) =>
     request<FeedResponse>("GET", `/feed?${postPageQuery(cursor, limit)}`),
+  searchProfiles: (query: string, cursor: string, signal: AbortSignal) =>
+    request<SearchProfilesResponse>("GET", `/profiles/search?${searchQuery(query, cursor)}`, { cache: "no-store", signal }),
+  searchCommunities: (query: string, cursor: string, signal: AbortSignal) =>
+    request<SearchCommunitiesResponse>("GET", `/communities/search?${searchQuery(query, cursor)}`, { cache: "no-store", signal }),
   communities: (offset: number, limit: number) =>
     request<CommunitiesResponse>("GET", `/communities?offset=${offset}&limit=${limit}`),
   communitySubscriptions: (offset: number, limit: number) =>
