@@ -84,6 +84,12 @@ export interface Community {
   is_subscribed: boolean;
 }
 
+/** Сообщество с правами текущего пользователя. */
+export interface CommunityDetails extends Community {
+  can_edit: boolean;
+  can_delete: boolean;
+}
+
 /** Страница списка сообществ со смещением. */
 export interface CommunitiesResponse {
   communities: Community[];
@@ -341,9 +347,13 @@ export const api = {
   communitySubscriptions: (offset: number, limit: number) =>
     request<CommunitiesResponse>("GET", `/communities/subscriptions?offset=${offset}&limit=${limit}`),
   community: (uid: string) =>
-    request<Community>("GET", `/communities/${encodeURIComponent(uid)}`),
+    request<CommunityDetails>("GET", `/communities/${encodeURIComponent(uid)}`, { cache: "no-store" }),
   createCommunity: (name: string, bio: string) =>
     request<Community>("POST", "/communities", { body: { community_name: name, bio } }),
+  updateCommunity: (uid: string, name: string, bio: string) =>
+    request<Community>("PATCH", `/communities/${encodeURIComponent(uid)}`, { body: { community_name: name, bio } }),
+  deleteCommunity: (uid: string) =>
+    request<unknown>("DELETE", `/communities/${encodeURIComponent(uid)}`),
   communityPosts: (uid: string, cursor: string, limit: number) => {
     const params = postPageQuery(cursor, limit);
     params.set("community_uid", uid);

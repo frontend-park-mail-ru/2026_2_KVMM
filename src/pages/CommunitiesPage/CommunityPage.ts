@@ -2,16 +2,24 @@ import { escapeHtml } from "@nexly/utils";
 import type { RouteParams, Router } from "@nexly/router";
 import { AppLayout } from "../../components/AppLayout/AppLayout";
 import { PostList } from "../../components/PostList/PostList";
+import { confirmDialog } from "../../components/Dialog/Dialog";
 import { api } from "../../modules/api";
-import type { Community } from "../../modules/api";
-import { communityAvatar, returnToLogin } from "./communityView";
+import type { CommunityDetails } from "../../modules/api";
+import { serverErrorMessage } from "../../modules/errors";
+import { communityAvatar, communityPath, returnToLogin } from "./communityView";
 
 const formatCount = new Intl.NumberFormat("ru-RU");
 
-function communityTemplate(community: Community): string {
+function communityTemplate(community: CommunityDetails): string {
   const { community_name: name, bio, subscribers_count: count, is_subscribed: subscribed } = community;
   const description = bio.trim()
     ? `<p class="community__description"><strong>О сообществе</strong> ${escapeHtml(bio)}</p>`
+    : "";
+  const edit = community.can_edit === true
+    ? `<a class="button button_outline" href="${communityPath(community.uid)}/edit" data-link>Редактировать</a>`
+    : "";
+  const remove = community.can_delete === true
+    ? '<button class="button button_danger" type="button" data-action="delete-community">Удалить</button>'
     : "";
   return `
     <section class="community__card">
@@ -20,9 +28,11 @@ function communityTemplate(community: Community): string {
         <h1 class="community__name">${escapeHtml(name)}</h1>
         <p class="community__meta">Подписчики ${formatCount.format(count)}</p>
         <p class="community__meta">${subscribed ? "Вы подписаны" : "Вы не подписаны"}</p>
+        ${edit || remove ? `<div class="community__actions">${edit}${remove}</div>` : ""}
       </div>
     </section>
     ${description}
+    ${remove ? '<p class="community__action-error" role="alert"></p>' : ""}
   `;
 }
 
@@ -33,6 +43,7 @@ export class CommunityPage {
   #uid: string;
   #posts?: PostList;
   #destroyed = false;
+  #deleting = false;
 
   /**
    * @param parent Контейнер страницы.
@@ -84,6 +95,11 @@ export class CommunityPage {
     }
 
     main.innerHTML = communityTemplate(data);
+    const deleteButton = main.querySelector<HTMLButtonElement>('[data-action="delete-community"]');
+    const error = main.querySelector<HTMLElement>(".community__action-error");
+    if (deleteButton && error) {
+      deleteButton.addEventListener("click", () => void this.#delete(data, deleteButton, error));
+    }
     this.#posts = new PostList(main, {
       load: (cursor, limit) => api.communityPosts(data.uid, cursor, limit),
       messages: {
@@ -95,5 +111,43 @@ export class CommunityPage {
       onUnauthorized: () => returnToLogin(this.#router),
     });
     this.#posts.render();
+  }
+
+  async #delete(community: CommunityDetails, button: HTMLButtonElement, error: HTMLElement): Promise<void> {
+    if (this.#deleting) {
+      return;
+    }
+    this.#deleting = true;
+    try {
+      const confirmed = await confirmDialog({
+        message: `Удалить сообщество «${community.community_name}»?`,
+        confirm: "Удалить",
+        cancel: "Отменить",
+      });
+      if (!confirmed || this.#destroyed) {
+        return;
+      }
+      button.disabled = true;
+      error.textContent = "";
+      const response = await api.deleteCommunity(community.uid);
+      if (this.#destroyed) {
+        return;
+      }
+      if (response.status === 204 || response.status === 404) {
+        this.#router.navigate("/communities", true);
+      } else if (response.status === 401) {
+        returnToLogin(this.#router);
+      } else if (response.status === 403 && response.data?.code === "forbidden") {
+        button.hidden = true;
+        error.textContent = "У вас нет прав на удаление сообщества.";
+      } else {
+        error.textContent = response.status === 0 || response.status >= 500
+          ? "Не удалось подтвердить удаление. Проверьте список сообществ."
+          : serverErrorMessage(response, "Не удалось удалить сообщество.");
+      }
+    } finally {
+      this.#deleting = false;
+      button.disabled = false;
+    }
   }
 }
