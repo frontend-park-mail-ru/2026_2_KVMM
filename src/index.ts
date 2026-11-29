@@ -17,6 +17,9 @@ import { FriendsPage } from "./pages/FriendsPage/FriendsPage";
 import { UserPage } from "./pages/UserPage/UserPage";
 import { ChatsPage } from "./pages/ChatsPage/ChatsPage";
 import { ConversationPage } from "./pages/ConversationPage/ConversationPage";
+import { CommunitiesPage } from "./pages/CommunitiesPage/CommunitiesPage";
+import { CommunityPage } from "./pages/CommunitiesPage/CommunityPage";
+import { CreateCommunityPage } from "./pages/CommunitiesPage/CreateCommunityPage";
 import { SIGNUP_STEPS, signupDraft } from "./modules/signupDraft";
 import type { Route } from "@nexly/router";
 
@@ -47,6 +50,9 @@ const routes: Record<string, Route> = {
   ...signupRoutes,
   "/signup/code": emailCodeRoute(SIGNUP_STEPS[0], false),
   "/feed": { page: FeedPage, auth: true },
+  "/communities": { page: CommunitiesPage, auth: true },
+  "/communities/create": { page: CreateCommunityPage, auth: true },
+  "/communities/:uid": { page: CommunityPage, auth: true },
   "/profile": { page: ProfilePage, auth: true },
   "/profile/code": emailCodeRoute("/profile"),
   "/friends": { page: FriendsPage, auth: true },

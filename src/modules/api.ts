@@ -74,6 +74,24 @@ export interface UserPostsResponse extends FeedResponse {
   profile_uid: string;
 }
 
+/** Карточка сообщества с публичным UUID. */
+export interface Community {
+  uid: string;
+  community_name: string;
+  bio: string;
+  avatar_url?: string;
+  subscribers_count: number;
+  is_subscribed: boolean;
+}
+
+/** Страница списка сообществ со смещением. */
+export interface CommunitiesResponse {
+  communities: Community[];
+  offset: number;
+  limit: number;
+  has_more: boolean;
+}
+
 /**
  * Краткий профиль человека в списках друзей: имя и текущая аватарка.
  */
@@ -318,6 +336,19 @@ export const api = {
   logout: () => request<null>("POST", "/auth/logout"),
   feed: (cursor: string, limit: number) =>
     request<FeedResponse>("GET", `/feed?${postPageQuery(cursor, limit)}`),
+  communities: (offset: number, limit: number) =>
+    request<CommunitiesResponse>("GET", `/communities?offset=${offset}&limit=${limit}`),
+  communitySubscriptions: (offset: number, limit: number) =>
+    request<CommunitiesResponse>("GET", `/communities/subscriptions?offset=${offset}&limit=${limit}`),
+  community: (uid: string) =>
+    request<Community>("GET", `/communities/${encodeURIComponent(uid)}`),
+  createCommunity: (name: string, bio: string) =>
+    request<Community>("POST", "/communities", { body: { community_name: name, bio } }),
+  communityPosts: (uid: string, cursor: string, limit: number) => {
+    const params = postPageQuery(cursor, limit);
+    params.set("community_uid", uid);
+    return request<FeedResponse>("GET", `/community-posts/list?${params}`);
+  },
   updateProfile: (fields: ProfileUpdate) =>
     request<Profile>("PATCH", "/profile/update", { body: fields }),
   uploadAvatar: (file: File) => {

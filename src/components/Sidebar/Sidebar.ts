@@ -46,7 +46,7 @@ const ITEMS: SidebarItem[] = [
     activeIcon: messagesActiveIcon,
     href: "/chats",
   },
-  { section: "communities", label: "Сообщества", icon: communitiesIcon },
+  { section: "communities", label: "Сообщества", icon: communitiesIcon, href: "/communities" },
   {
     section: "friends",
     label: "Друзья",
