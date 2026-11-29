@@ -8,8 +8,10 @@ import { api } from "../../modules/api";
 import type { CommunityDetails, Post } from "../../modules/api";
 import { serverErrorMessage } from "../../modules/errors";
 import { postRuntime } from "../../modules/postRuntime";
+import { postTextLength } from "../../modules/validation";
 import { communityAvatar, communityPath, returnToLogin } from "./communityView";
 import { bindCommunityMembers } from "./communityMembers";
+import { bindCommunitySuggestions } from "./communitySuggestions";
 
 const formatCount = new Intl.NumberFormat("ru-RU");
 
@@ -42,6 +44,8 @@ function communityTemplate(community: CommunityDetails): string {
     ${description}
     <p class="community__action-error" role="alert"></p>
     ${subscribed ? '<details class="community__members"><summary>Участники</summary></details>' : ""}
+    ${community.can_edit ? '<details class="community__suggestions"><summary>Предложенные посты</summary></details>' : ""}
+    ${subscribed && !community.can_edit ? '<p class="community__meta community__suggestion-status" role="status"></p>' : ""}
   `;
 }
 
@@ -52,6 +56,7 @@ export class CommunityPage {
   #uid: string;
   #posts?: PostList;
   #editor?: PostEditor;
+  #suggestionStatus?: HTMLElement;
   #destroyed = false;
   #deleting = false;
 
@@ -117,16 +122,24 @@ export class CommunityPage {
     if (members) {
       bindCommunityMembers(members, data, () => returnToLogin(this.#router));
     }
-    if (data.can_edit) {
+    const suggestions = main.querySelector<HTMLDetailsElement>(".community__suggestions");
+    if (suggestions) {
+      bindCommunitySuggestions(suggestions, data.uid, (post) => this.#posts?.prepend(post), () => returnToLogin(this.#router));
+    }
+    const canSuggest = data.is_subscribed && !data.can_edit;
+    if (data.can_edit || canSuggest) {
+      this.#suggestionStatus = main.querySelector<HTMLElement>(".community__suggestion-status") ?? undefined;
       this.#editor = new PostEditor(main, {
-        onSubmit: (text, post) => void this.#savePost(text, post),
-        onDelete: (post) => void this.#deletePost(post),
+        onSubmit: (text, post) => void this.#savePost(text, post, canSuggest),
+        onDelete: data.can_edit ? (post) => void this.#deletePost(post) : undefined,
+        createLabel: canSuggest ? "Предложить пост" : undefined,
+        submitLabel: canSuggest ? "Отправить на модерацию" : undefined,
       });
       this.#editor.render();
     }
     this.#posts = new PostList(main, {
       load: (cursor, limit) => api.communityPosts(data.uid, cursor, limit),
-      canEditAll: data.can_edit,
+      canEdit: (post) => Boolean(data.can_edit && post.author_community_uid === data.uid),
       onEdit: data.can_edit ? (post) => this.#editor?.edit(post) : undefined,
       messages: {
         loading: "Загружаем публикации",
@@ -136,7 +149,7 @@ export class CommunityPage {
       },
       onUnauthorized: () => returnToLogin(this.#router),
     });
-    this.#posts.setAuthorAvatar(data.avatar_url ?? "");
+    this.#posts.setAuthorAvatar(data.avatar_url ?? "", data.uid);
     this.#posts.render();
   }
 
@@ -160,18 +173,24 @@ export class CommunityPage {
     this.#router.navigate(communityPath(community.uid), true);
   }
 
-  async #savePost(text: string, post: Post | null): Promise<void> {
+  async #savePost(text: string, post: Post | null, suggest: boolean): Promise<void> {
     this.#editor?.setBusy(true);
-    const response = await api.saveCommunityPost(this.#uid, text, post?.uid);
+    if (this.#suggestionStatus) {
+      this.#suggestionStatus.textContent = "";
+    }
+    const response = suggest
+      ? await api.suggestCommunityPost(this.#uid, text)
+      : await api.saveCommunityPost(this.#uid, text, post?.uid);
     if (this.#destroyed) {
       return;
     }
-    const exceededLimit = response.status === 400 && response.data?.code === "post_text_too_long";
-    if (exceededLimit) {
+    let exceededLimit = response.status === 400 && response.data?.code === "post_text_too_long";
+    if (exceededLimit || (suggest && response.status === 400 && response.data?.code === "validation_error")) {
       await postRuntime.refresh();
       if (this.#destroyed) {
         return;
       }
+      exceededLimit ||= postTextLength(text) > postRuntime.maxTextLength;
     }
     this.#editor?.setBusy(false);
     if (exceededLimit) {
@@ -179,7 +198,12 @@ export class CommunityPage {
     } else if (response.status === 401) {
       returnToLogin(this.#router);
     } else if (response.status !== (post ? 200 : 201) || !response.data?.uid) {
-      this.#editor?.setError(serverErrorMessage(response, "Не удалось сохранить публикацию."));
+      this.#editor?.setError(serverErrorMessage(response, suggest ? "Не удалось отправить предложенный пост." : "Не удалось сохранить публикацию."));
+    } else if (suggest) {
+      if (this.#suggestionStatus) {
+        this.#suggestionStatus.textContent = "Пост отправлен на модерацию.";
+      }
+      this.#editor?.close();
     } else {
       if (post) {
         this.#posts?.replace(response.data);

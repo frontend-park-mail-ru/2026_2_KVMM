@@ -8,8 +8,10 @@ import { Input } from "../Input/Input";
  */
 export interface PostEditorHandlers {
   onSubmit: (text: string, post: PostData | null) => void;
-  onDelete: (post: PostData) => void;
+  onDelete?: (post: PostData) => void;
   maxTextLength?: number;
+  createLabel?: string;
+  submitLabel?: string;
 }
 
 const LABELS = { create: "Опубликовать", edit: "Изменить" };
@@ -71,6 +73,7 @@ export class PostEditor {
     this.#open = this.#element.querySelector(
       ".post-editor__open",
     ) as HTMLButtonElement;
+    this.#open.textContent = this.#handlers.createLabel ?? this.#open.textContent;
     this.#form = this.#element.querySelector(
       ".post-editor__form",
     ) as HTMLFormElement;
@@ -119,7 +122,7 @@ export class PostEditor {
       if (action === "cancel") {
         this.close();
       } else if (action === "delete" && this.#post) {
-        this.#handlers.onDelete(this.#post);
+        this.#handlers.onDelete?.(this.#post);
       }
     });
   }
@@ -220,11 +223,12 @@ export class PostEditor {
     this.#text.setError("");
     this.#updateCounter();
     this.setError("");
-    this.#submit.textContent = post ? LABELS.edit : LABELS.create;
-    this.#actions.classList.toggle("post-editor__actions_edit", Boolean(post));
+    const canDelete = Boolean(post && this.#handlers.onDelete);
+    this.#submit.textContent = post ? LABELS.edit : this.#handlers.submitLabel ?? LABELS.create;
+    this.#actions.classList.toggle("post-editor__actions_edit", canDelete);
     this.#actions
       .querySelector(".post-editor__delete")
-      ?.classList.toggle("post-editor__delete_hidden", !post);
+      ?.classList.toggle("post-editor__delete_hidden", !canDelete);
     this.#open.classList.add("post-editor__open_hidden");
     this.#form.classList.remove("post-editor__form_hidden");
     this.#form.querySelector("textarea")?.focus();

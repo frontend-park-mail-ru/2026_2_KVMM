@@ -3,6 +3,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
+    padding-block: 6px;
 
     .communities__link {
       flex: 1;
@@ -206,7 +207,8 @@
     }
   }
 
-  &__members {
+  &__members,
+  &__suggestions {
     padding: 16px 20px;
     border-radius: var(--radius-card);
     background: var(--color-surface);
@@ -251,6 +253,50 @@
     p:empty {
       display: none;
     }
+  }
+
+  &__suggestion-list {
+    display: grid;
+    gap: 12px;
+    margin: 12px 0;
+    padding: 0;
+    list-style: none;
+
+    &:empty {
+      display: none;
+    }
+
+    li {
+      display: grid;
+      gap: 8px;
+      padding: 12px;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-field);
+    }
+  }
+
+  &__suggestion-author {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+    overflow-wrap: anywhere;
+
+    time {
+      color: var(--color-text-secondary);
+      font: var(--font-caption);
+    }
+  }
+
+  &__suggestions &__suggestion-text {
+    color: var(--color-text);
+    font: var(--font-body);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  &__suggestion-status:empty {
+    display: none;
   }
 
   &__member-search,

@@ -38,6 +38,7 @@ export class FeedPage {
       messages: MESSAGES,
       fill: true,
       watchNew: true,
+      showNewReposts: true,
       onUnauthorized: () => {
         user.clear();
         this.#router.navigate("/login");

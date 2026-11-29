@@ -118,6 +118,7 @@ export class ProfilePage {
       load: (cursor, limit) => api.userPosts(profile.uid, cursor, limit),
       messages: MESSAGES,
       onEdit: (post) => this.#editPost(post),
+      showNewReposts: true,
       onUnauthorized: () => this.#goToLogin(),
     });
     this.#list.render();

@@ -44,6 +44,7 @@ export interface Post {
   post_text?: string;
   author_profile_uid?: string;
   author_community_uid?: string;
+  repost_from?: string;
   author: PostAuthor;
   created_at: string;
   comments_count: number;
@@ -78,6 +79,12 @@ interface SearchCommunitiesResponse extends CursorPage {
  */
 export interface FeedResponse extends CursorPage {
   posts: Post[];
+  parents?: Post[] | null;
+}
+
+export interface RepostResponse {
+  post: Post;
+  parents?: Post[] | null;
 }
 
 /**
@@ -386,6 +393,12 @@ export const api = {
     request<SearchCommunitiesResponse>("GET", `/communities/search?${searchQuery(query, cursor, limit)}`, { cache: "no-store", signal }),
   communities: (offset: number, limit: number) =>
     request<CommunitiesResponse>("GET", `/communities?offset=${offset}&limit=${limit}`),
+  popularCommunities: (offset: number, limit: number) =>
+    request<CommunitiesResponse>("GET", `/communities/popular?offset=${offset}&limit=${limit}`),
+  popularProfiles: (offset: number, limit: number) =>
+    request<{ profiles: ShortProfile[]; offset: number; limit: number; has_more: boolean }>(
+      "GET", `/profiles/popular?offset=${offset}&limit=${limit}`,
+    ),
   communitySubscriptions: (offset: number, limit: number) =>
     request<CommunitiesResponse>("GET", `/communities/subscriptions?offset=${offset}&limit=${limit}`, { cache: "no-store" }),
   community: (uid: string) =>
@@ -418,6 +431,25 @@ export const api = {
     params.set("community_uid", uid);
     return request<FeedResponse>("GET", `/community-posts/list?${params}`);
   },
+  suggestCommunityPost: (communityUid: string, text: string) =>
+    request<Post>("POST", "/community-posts/suggestions", {
+      body: { community_uid: communityUid, post_text: text },
+    }),
+  communitySuggestions: (uid: string, cursor: string, limit: number) => {
+    const params = postPageQuery(cursor, limit);
+    params.set("community_uid", uid);
+    return request<FeedResponse>("GET", `/community-posts/suggestions?${params}`, { cache: "no-store" });
+  },
+  approveCommunitySuggestion: (communityUid: string, postUid: string) => {
+    const params = new URLSearchParams({ community_uid: communityUid, post_uid: postUid });
+    return request<Post>("PATCH", `/community-posts/suggestions/approve?${params}`);
+  },
+  rejectCommunitySuggestion: (communityUid: string, postUid: string) => {
+    const params = new URLSearchParams({ community_uid: communityUid, post_uid: postUid });
+    return request<unknown>("DELETE", `/community-posts/suggestions/reject?${params}`);
+  },
+  repost: (postUid: string) =>
+    request<RepostResponse>("POST", "/posts/repost", { body: { repost_from: postUid } }),
   saveCommunityPost: (communityUid: string, text: string, postUid?: string) =>
     request<Post>(postUid ? "PATCH" : "POST", postUid ? "/community-posts/update" : "/community-posts/create", {
       body: { community_uid: communityUid, post_uid: postUid, post_text: text },
