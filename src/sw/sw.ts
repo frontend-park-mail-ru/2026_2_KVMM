@@ -121,6 +121,15 @@ sw.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || url.origin !== sw.location.origin) {
     return;
   }
+  if (
+    url.pathname === "/onlineconf" ||
+    url.pathname.startsWith("/onlineconf/") ||
+    url.pathname.startsWith("/api/onlineconf/admin/") ||
+    url.pathname === "/api/posts/runtime" ||
+    (url.pathname === "/api/auth/me" && request.cache === "no-store")
+  ) {
+    return;
+  }
   if (url.pathname.startsWith("/api/media/")) {
     event.respondWith(cacheFirst(request, MEDIA_CACHE, MEDIA_LIMIT));
   } else if (url.pathname === "/api/chats/ws") {

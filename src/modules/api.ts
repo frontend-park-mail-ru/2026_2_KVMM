@@ -220,27 +220,31 @@ export interface Avatar {
 interface RequestOptions {
   body?: unknown;
   csrf?: boolean;
+  cache?: RequestCache;
+  signal?: AbortSignal;
 }
 
 /**
  * Запрос к бэку с cookie сессии. Тело-объект уходит как JSON, FormData — как есть. CSRF-токен добавляется к изменяющим запросам и к тем GET, где его требует бэк. Сетевую ошибку превращает в status 0 и сообщает модулю сети, есть ли связь.
  * @param method HTTP-метод.
  * @param path Путь после /api.
- * @param options Тело запроса и нужен ли CSRF-токен.
+ * @param options Тело запроса, CSRF, режим кеширования и отмена.
  * @param options.body Тело: объект или FormData.
  * @param options.csrf Добавить ли X-CSRF-Token; по умолчанию — для всех, кроме GET.
+ * @param options.cache Режим кеширования браузера.
+ * @param options.signal Сигнал отмены запроса.
  * @returns Статус и разобранный JSON или null.
  */
 async function request<T>(
   method: string,
   path: string,
-  { body, csrf = method !== "GET" }: RequestOptions = {},
+  { body, csrf = method !== "GET", cache, signal }: RequestOptions = {},
 ): Promise<ApiResult<T>> {
   const headers: Record<string, string> = {};
   if (csrf && user.csrfToken) {
     headers["X-CSRF-Token"] = user.csrfToken;
   }
-  const options: RequestInit = { method, credentials: "include", headers };
+  const options: RequestInit = { method, credentials: "include", headers, cache, signal };
 
   if (body instanceof FormData) {
     options.body = body;
@@ -253,7 +257,9 @@ async function request<T>(
   try {
     response = await fetch(`${API_URL}${path}`, options);
   } catch {
-    network.report(null);
+    if (!signal?.aborted) {
+      network.report(null);
+    }
     return { status: 0, data: null };
   }
   network.report(response);
@@ -353,6 +359,8 @@ export const api = {
       "GET",
       `/posts/user?${postPageQuery(cursor, limit, profileUid)}`,
     ),
+  postsRuntime: (signal: AbortSignal) =>
+    request<{ max_text_length: number; likes_enabled: boolean }>("GET", "/posts/runtime", { cache: "no-store", signal }),
   createPost: (text: string) =>
     request<Post>("POST", "/posts/create", { body: { post_text: text } }),
   updatePost: (postUid: string, text: string) =>
@@ -365,9 +373,9 @@ export const api = {
       `/posts/delete?post_uid=${encodeURIComponent(postUid)}`,
     ),
   likePost: (postUid: string) =>
-    request<null>("PUT", `/posts/${encodeURIComponent(postUid)}/like`),
+    request<unknown>("PUT", `/posts/${encodeURIComponent(postUid)}/like`),
   unlikePost: (postUid: string) =>
-    request<null>("DELETE", `/posts/${encodeURIComponent(postUid)}/like`),
+    request<unknown>("DELETE", `/posts/${encodeURIComponent(postUid)}/like`),
   avatars: () => request<{ avatars: Avatar[] }>("GET", "/profile/avatars"),
   friends: (cursor: number) =>
     request<RelationshipsResponse>(
