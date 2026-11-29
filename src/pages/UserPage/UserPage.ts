@@ -1,5 +1,5 @@
 import { api } from "../../modules/api";
-import type { ApiResult, Profile } from "../../modules/api";
+import type { ApiResult, Profile, ProfileInterest } from "../../modules/api";
 import type { Router, RouteParams } from "@nexly/router";
 import { user } from "../../modules/user";
 import { people } from "../../modules/people";
@@ -67,6 +67,7 @@ export class UserPage {
   #list!: PostList;
   #name: string | null = null;
   #avatarPath: string | null = null;
+  #interests: ProfileInterest[] = [];
   #details: Partial<Pick<Profile, "bio" | "birthday" | "city" | "education" | "workplace" | "nickname" | "email" | "phone_number">> = {};
   #relation: RelationStatus | null = null;
   #error = "";
@@ -125,6 +126,7 @@ export class UserPage {
     this.#list.render();
     this.#loadProfile();
     this.#loadRelation();
+    this.#loadInterests();
   }
 
   /**
@@ -153,6 +155,7 @@ export class UserPage {
     this.#card = replaceProfileCard(this.#card, {
       name: this.#name,
       avatarPath: this.#avatarPath,
+      interests: this.#interests,
       ...this.#details,
       actions: this.#isMissing ? "" : buttons + error,
     });
@@ -234,6 +237,22 @@ export class UserPage {
       true,
       true,
     );
+  }
+
+  /** Загружает публичный список интересов владельца страницы. */
+  async #loadInterests(): Promise<void> {
+    const response = await api.profileInterests(this.#profileUid);
+    if (this.#isDestroyed) {
+      return;
+    }
+    if (response.status === 401) {
+      this.#goToLogin();
+      return;
+    }
+    if (response.status === 200 && Array.isArray(response.data?.interests)) {
+      this.#interests = response.data.interests;
+      this.#renderCard();
+    }
   }
 
   /**

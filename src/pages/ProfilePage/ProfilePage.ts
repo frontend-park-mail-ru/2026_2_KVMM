@@ -4,6 +4,7 @@ import type {
   Avatar,
   Post as PostData,
   Profile,
+  ProfileInterest,
 } from "../../modules/api";
 import type { Router } from "@nexly/router";
 import { user } from "../../modules/user";
@@ -42,11 +43,13 @@ const EDIT_BUTTON =
  * Данные карточки своего профиля с кнопкой «Редактировать профиль».
  * @param profile Профиль.
  * @param avatarPath Путь к аватарке, пустая строка — её нет, null — ещё не загружена.
+ * @param interests Текущий список интересов владельца профиля.
  * @returns Данные для карточки.
  */
 function cardData(
   profile: Profile,
   avatarPath: string | null,
+  interests: ProfileInterest[],
 ): ProfileCardData {
   return {
     name: displayName(profile),
@@ -59,6 +62,7 @@ function cardData(
     city: profile.city,
     education: profile.education,
     workplace: profile.workplace,
+    interests,
     actions: EDIT_BUTTON,
   };
 }
@@ -74,6 +78,7 @@ export class ProfilePage {
   #editor!: PostEditor;
   #list!: PostList;
   #avatarPath: string | null = null;
+  #interests: ProfileInterest[] = [];
   #isDestroyed = false;
 
   /**
@@ -93,11 +98,12 @@ export class ProfilePage {
     const main = new AppLayout(this.#parent, this.#router, "profile").render();
     main.insertAdjacentHTML(
       "beforeend",
-      profileCardTemplate(cardData(profile, this.#avatarPath)),
+      profileCardTemplate(cardData(profile, this.#avatarPath, this.#interests)),
     );
     this.#card = main.lastElementChild as HTMLElement;
     main.addEventListener("click", (event) => {
-      if ((event.target as Element).closest('[data-action="edit-profile"]')) {
+      const target = (event.target as Element).closest<HTMLElement>("[data-action]");
+      if (target?.dataset.action === "edit-profile") {
         this.#openProfileEditor();
       }
     });
@@ -126,6 +132,7 @@ export class ProfilePage {
     this.#showEmailError();
     this.#refreshProfile();
     this.#loadAvatar();
+    this.#loadInterests();
   }
 
   /**
@@ -153,7 +160,7 @@ export class ProfilePage {
   #renderCard(profile: Profile): void {
     this.#card = replaceProfileCard(
       this.#card,
-      cardData(profile, this.#avatarPath),
+      cardData(profile, this.#avatarPath, this.#interests),
     );
   }
 
@@ -165,6 +172,23 @@ export class ProfilePage {
     user.setProfile(profile);
     this.#renderCard(profile);
   }
+
+  /** Загружает теги из публичного API профиля. */
+  async #loadInterests(): Promise<void> {
+    const response = await api.profileInterests((user.profile as Profile).uid);
+    if (this.#isDestroyed) {
+      return;
+    }
+    if (response.status === 401) {
+      this.#goToLogin();
+      return;
+    }
+    if (response.status === 200 && Array.isArray(response.data?.interests)) {
+      this.#interests = response.data.interests;
+      this.#renderCard(user.profile as Profile);
+    }
+  }
+
 
   /**
    * Перезапрашивает профиль: страница сначала рисуется из сессии, а данные могли поменяться в другой вкладке. Открытая форма получает свежие значения.
@@ -213,6 +237,7 @@ export class ProfilePage {
     this.#profileEditor.open(
       user.profile as Profile,
       this.#avatarPath ? api.mediaUrl(this.#avatarPath) : "",
+      this.#interests,
     );
   }
 
@@ -287,6 +312,7 @@ export class ProfilePage {
     const isSaved =
       (await this.#saveFields(changes)) &&
       (await this.#saveAvatar(changes)) &&
+      (await this.#saveInterests(changes)) &&
       (await this.#sendEmailCode(changes));
     if (this.#isDestroyed) {
       return;
@@ -365,6 +391,62 @@ export class ProfilePage {
     }
     this.#showProfileError(response);
     return false;
+  }
+
+  /**
+   * Применяет добавления и удаления интересов только после подтверждения формы кнопкой «Изменить».
+   * @param changes Изменения формы профиля.
+   * @returns true, если все изменения интересов применены.
+   */
+  async #saveInterests(changes: ProfileChanges): Promise<boolean> {
+    const { addInterests, deleteInterestUIDs } = changes;
+    if (!addInterests.length && !deleteInterestUIDs.length) {
+      return true;
+    }
+    for (const uid of deleteInterestUIDs) {
+      const response = await api.deleteProfileInterest(uid);
+      if (this.#isDestroyed) {
+        return false;
+      }
+      if (response.status === 401) {
+        this.#goToLogin();
+        return false;
+      }
+      if (response.status !== 204) {
+        this.#profileEditor.setError(serverErrorMessage(response, "Не удалось удалить интерес."));
+        return false;
+      }
+    }
+    for (const name of addInterests) {
+      const response = await api.addProfileInterest(name);
+      if (this.#isDestroyed) {
+        return false;
+      }
+      if (response.status === 401) {
+        this.#goToLogin();
+        return false;
+      }
+      if (response.status !== 200 && response.status !== 201) {
+        this.#profileEditor.setError(serverErrorMessage(response, "Не удалось добавить интерес."));
+        return false;
+      }
+    }
+    const response = await api.profileInterests((user.profile as Profile).uid);
+    if (this.#isDestroyed) {
+      return false;
+    }
+    if (response.status === 401) {
+      this.#goToLogin();
+      return false;
+    }
+    if (response.status !== 200 || !Array.isArray(response.data?.interests)) {
+      this.#profileEditor.setError(serverErrorMessage(response, "Не удалось обновить интересы."));
+      return false;
+    }
+    this.#interests = response.data.interests;
+    this.#profileEditor.commitInterests(this.#interests);
+    this.#renderCard(user.profile as Profile);
+    return true;
   }
 
   /**

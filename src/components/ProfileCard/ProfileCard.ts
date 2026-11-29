@@ -1,5 +1,6 @@
 import { escapeHtml, formatBirthday } from "@nexly/utils";
 import { avatarTemplate, keepAvatar } from "../../modules/avatar";
+import type { ProfileInterest } from "../../modules/api";
 
 /**
  * Данные карточки профиля. name = null — имя ещё загружается, avatarPath = null — ещё неизвестно, есть ли аватарка. actions — готовая разметка кнопок справа.
@@ -15,6 +16,7 @@ export interface ProfileCardData {
   nickname?: string;
   email?: string;
   phone_number?: string;
+  interests?: ProfileInterest[];
   actions: string;
 }
 
@@ -38,6 +40,26 @@ function detailsTemplate({ bio }: ProfileCardData): string {
   return lines.length
     ? `<div class="profile-card__details">${lines.join("")}</div>`
     : "";
+}
+
+/**
+ * Раздел с публичными интересами и контролами владельца профиля.
+ * @param data Данные карточки профиля.
+ * @returns Разметка раздела интересов.
+ */
+function interestsTemplate(data: ProfileCardData): string {
+  const { interests = [] } = data;
+  const tags = interests.map((interest) => `
+    <li class="profile-card__interest">
+      <span>${escapeHtml(interest.name)}</span>
+    </li>
+  `).join("");
+  return `
+    <div class="profile-card__interests">
+      <span>Интересы:</span>
+      <ul class="profile-card__interest-list">${tags}</ul>
+    </div>
+  `;
 }
 
 /**
@@ -74,7 +96,7 @@ export function profileCardTemplate(data: ProfileCardData): string {
         <div class="profile-card__actions">${actions}</div>
       </div>
       ${detailsTemplate(data)}
-      <div class="profile-card__interests"><span>Интересы</span><p>Интересы пока недоступны</p></div>
+      ${interestsTemplate(data)}
     </section>
   `;
 }

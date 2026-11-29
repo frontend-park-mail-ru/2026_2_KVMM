@@ -274,6 +274,17 @@ export interface Avatar {
   created_at: string;
 }
 
+/** Интерес пользователя из публичного профиля. */
+export interface ProfileInterest {
+  uid: string;
+  name: string;
+}
+
+/** Список интересов одного пользователя. */
+export interface ProfileInterestsResponse {
+  interests: ProfileInterest[];
+}
+
 interface RequestOptions {
   body?: unknown;
   csrf?: boolean;
@@ -513,6 +524,16 @@ export const api = {
       "GET",
       `/profiles/find?uid=${encodeURIComponent(profileUid)}`,
     ),
+  profileInterests: (profileUid: string) =>
+    request<ProfileInterestsResponse>(
+      "GET",
+      `/profiles/${encodeURIComponent(profileUid)}/interests`,
+      { cache: "no-store" },
+    ),
+  addProfileInterest: (name: string) =>
+    request<ProfileInterest>("POST", "/profile/interests", { body: { name } }),
+  deleteProfileInterest: (interestUid: string) =>
+    request<null>("DELETE", `/profile/interests/${encodeURIComponent(interestUid)}`),
   userPosts: (profileUid: string, cursor: string, limit: number) =>
     request<UserPostsResponse>(
       "GET",
