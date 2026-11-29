@@ -36,9 +36,15 @@ interface Match {
 
 const PARAM = /^:(\w+)$/;
 const ID_PATTERN = /^[1-9]\d{0,15}$/;
+const UUID_PATTERN = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
+function currentURL(): string {
+  const { pathname, search, hash } = window.location;
+  return pathname + search + hash;
+}
 
 /**
- * Сопоставляет путь с шаблоном маршрута. Параметр :name совпадает с положительным целым id — других параметров в приложении нет.
+ * Сопоставляет путь с шаблоном маршрута. Параметр :name принимает UUID или положительный числовой ID.
  * @param pattern Шаблон, например /profile/:id.
  * @param path Путь без query и hash.
  * @returns Параметры или null, если путь не подходит.
@@ -56,7 +62,7 @@ export function matchPath(pattern: string, path: string): RouteParams | null {
       if (expected[index] !== actual[index]) {
         return null;
       }
-    } else if (ID_PATTERN.test(actual[index])) {
+    } else if (ID_PATTERN.test(actual[index]) || UUID_PATTERN.test(actual[index])) {
       params[name] = actual[index];
     } else {
       return null;
@@ -103,7 +109,7 @@ export class Router {
    */
   start(): void {
     window.addEventListener("popstate", () => {
-      this.navigate(window.location.pathname, true);
+      this.navigate(currentURL(), true);
     });
 
     document.addEventListener("click", (event) => {
@@ -116,7 +122,7 @@ export class Router {
       this.navigate(link.getAttribute("href") ?? "/");
     });
 
-    this.navigate(window.location.pathname, true);
+    this.navigate(currentURL(), true);
   }
 
   /**
@@ -129,7 +135,7 @@ export class Router {
 
     if (replace || target !== path) {
       window.history.replaceState(null, "", target);
-    } else if (target !== window.location.pathname) {
+    } else if (target !== currentURL()) {
       window.history.pushState(null, "", target);
     }
 
@@ -161,10 +167,11 @@ export class Router {
    * @returns Итоговый путь.
    */
   #resolve(path: string): string {
-    const match = this.#match(path);
+    const pathname = path.split(/[?#]/, 1)[0];
+    const match = this.#match(pathname);
     const isAuthorized = this.#options.isAuthorized();
     if (match && match.route.auth === isAuthorized) {
-      return match.route.redirect?.(path, match.params) ?? path;
+      return match.route.redirect?.(pathname, match.params) ?? path;
     }
 
     return isAuthorized ? this.#options.userHome : this.#options.guestHome;
@@ -175,7 +182,7 @@ export class Router {
    * @param path Итоговый путь.
    */
   #render(path: string): void {
-    const { route, params } = this.#match(path) as Match;
+    const { route, params } = this.#match(path.split(/[?#]/, 1)[0]) as Match;
     this.#page?.destroy?.();
     this.#root.innerHTML = "";
     this.#page = new route.page(this.#root, this, params);

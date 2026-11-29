@@ -3,6 +3,7 @@ import type { Router } from "@nexly/router";
 import { user } from "../../modules/user";
 import { NETWORK_ERROR } from "../../modules/errors";
 import { friendRequests } from "../../modules/friendRequests";
+import { readSearch, searchPath } from "../../modules/search";
 import { Header } from "../Header/Header";
 import { Sidebar } from "../Sidebar/Sidebar";
 import type { SidebarSection } from "../Sidebar/Sidebar";
@@ -18,6 +19,16 @@ function template(): string {
       <div class="app-layout__body">
         <div class="app-layout__aside"></div>
         <main class="app-layout__main"></main>
+        <aside class="app-layout__discovery" aria-label="Популярное в Nexly">
+          <section class="app-layout__discovery-card">
+            <h2>Популярные авторы</h2>
+            <p>Подборка пока недоступна</p>
+          </section>
+          <section class="app-layout__discovery-card">
+            <h2>Популярные сообщества</h2>
+            <p>Подборка пока недоступна</p>
+          </section>
+        </aside>
       </div>
     </div>
   `;
@@ -31,6 +42,7 @@ export class AppLayout {
   #router: Router;
   #section: SidebarSection | null;
   #header!: Header;
+  #loggingOut = false;
 
   /**
    * @param parent Контейнер страницы.
@@ -57,7 +69,13 @@ export class AppLayout {
     const layout = this.#parent.lastElementChild as HTMLElement;
     this.#header = new Header(
       layout.querySelector(".app-layout__header") as HTMLElement,
-      { onLogout: () => this.#logout() },
+      {
+        onLogout: () => this.logout(),
+        onSearch: (query) => this.#router.navigate(searchPath(
+          query,
+          window.location.pathname === "/search" ? readSearch().tab : "people",
+        )),
+      },
     );
     this.#header.render();
     new Sidebar(
@@ -70,10 +88,15 @@ export class AppLayout {
   /**
    * Выходит из аккаунта. 204 и 401 одинаково ведут на /login (во втором случае сессия уже кончилась), при ошибке сети кнопка снова доступна и в шапке видна ошибка.
    */
-  async #logout(): Promise<void> {
+  async logout(): Promise<void> {
+    if (this.#loggingOut) {
+      return;
+    }
+    this.#loggingOut = true;
     this.#header.setError("");
     this.#header.setLoggingOut(true);
     const { status } = await api.logout();
+    this.#loggingOut = false;
 
     if (status === 204 || status === 401) {
       user.clear();

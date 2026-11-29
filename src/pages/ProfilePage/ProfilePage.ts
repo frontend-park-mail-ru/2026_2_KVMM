@@ -7,6 +7,7 @@ import type {
 } from "../../modules/api";
 import type { Router } from "@nexly/router";
 import { user } from "../../modules/user";
+import { postRuntime } from "../../modules/postRuntime";
 import { registerFieldError, serverErrorMessage } from "../../modules/errors";
 import { displayName } from "../../modules/profileName";
 import { signupDraft } from "../../modules/signupDraft";
@@ -49,9 +50,15 @@ function cardData(
 ): ProfileCardData {
   return {
     name: displayName(profile),
+    nickname: profile.nickname,
+    email: profile.email,
+    phone_number: profile.phone_number,
     avatarPath,
     bio: profile.bio,
     birthday: profile.birthday,
+    city: profile.city,
+    education: profile.education,
+    workplace: profile.workplace,
     actions: EDIT_BUTTON,
   };
 }
@@ -98,6 +105,7 @@ export class ProfilePage {
     this.#profileEditor = new ProfileEditor(main, {
       onSubmit: (changes) => this.#saveProfile(changes),
       onCancel: () => this.#closeProfileEditor(),
+      onRemoveAvatar: () => void this.#removeAvatar(),
     });
     this.#profileEditor.render();
 
@@ -108,7 +116,7 @@ export class ProfilePage {
     this.#editor.render();
 
     this.#list = new PostList(main, {
-      load: (cursor, limit) => api.userPosts(profile.id, cursor, limit),
+      load: (cursor, limit) => api.userPosts(profile.uid, cursor, limit),
       messages: MESSAGES,
       onEdit: (post) => this.#editPost(post),
       onUnauthorized: () => this.#goToLogin(),
@@ -127,6 +135,7 @@ export class ProfilePage {
     this.#isDestroyed = true;
     this.#list?.destroy();
     this.#profileEditor?.destroy();
+    this.#editor?.destroy();
   }
 
   /**
@@ -187,6 +196,50 @@ export class ProfilePage {
     }
     this.#avatarPath = status === 200 ? (data?.avatars?.[0]?.url ?? "") : "";
     this.#renderCard(user.profile as Profile);
+  }
+
+  async #removeAvatar(): Promise<void> {
+    const confirmed = await confirmDialog({
+      message: "Удалить текущую фотографию профиля?",
+      confirm: "Удалить",
+      cancel: "Отменить",
+    });
+    if (!confirmed || this.#isDestroyed || !this.#profileEditor.isOpen) {
+      return;
+    }
+    this.#profileEditor.setBusy(true);
+    this.#profileEditor.setError("");
+    const list = await api.avatars();
+    if (this.#isDestroyed) {
+      return;
+    }
+    const avatar = list.data?.avatars?.find(({ url }) => url === this.#avatarPath);
+    if (list.status !== 200) {
+      this.#profileEditor.setBusy(false);
+      this.#showProfileError(list);
+      return;
+    }
+    if (avatar) {
+      const result = await api.deleteAvatar(avatar.uid);
+      if (this.#isDestroyed) {
+        return;
+      }
+      if (result.status !== 204 && result.status !== 404) {
+        this.#profileEditor.setBusy(false);
+        if (result.status === 400 && result.data?.code === "invalid_avatar_id") {
+          this.#profileEditor.setError("Сервер отклонил удаление фотографии. Фото осталось в профиле.");
+        } else {
+          this.#showProfileError(result);
+        }
+        return;
+      }
+    }
+    await this.#loadAvatar();
+    if (this.#isDestroyed) {
+      return;
+    }
+    this.#profileEditor.setAvatar(this.#avatarPath ? api.mediaUrl(this.#avatarPath) : "");
+    this.#profileEditor.setBusy(false);
   }
 
   /**
@@ -299,7 +352,7 @@ export class ProfilePage {
     if (this.#isDestroyed) {
       return false;
     }
-    if (response.status === 200 && response.data?.id) {
+    if (response.status === 200 && response.data?.uid) {
       this.#applyProfile(response.data);
       this.#profileEditor.commit(response.data);
       return true;
@@ -320,7 +373,7 @@ export class ProfilePage {
     }
     const { data } = await api.avatars();
     const oldest = data?.avatars?.at(-1);
-    if (!oldest || (await api.deleteAvatar(oldest.id)).status !== 204) {
+    if (!oldest || (await api.deleteAvatar(oldest.uid)).status !== 204) {
       return response;
     }
     return api.uploadAvatar(file);
@@ -406,16 +459,28 @@ export class ProfilePage {
   async #save(text: string, post: PostData | null): Promise<void> {
     this.#editor.setBusy(true);
     const response = post
-      ? await api.updatePost(post.id, text)
+      ? await api.updatePost(post.uid, text)
       : await api.createPost(text);
     if (this.#isDestroyed) {
       return;
     }
+    const exceededLimit = response.status === 400 && response.data?.code === "post_text_too_long";
+    if (exceededLimit) {
+      await postRuntime.refresh();
+      if (this.#isDestroyed) {
+        return;
+      }
+    }
     this.#editor.setBusy(false);
+
+    if (exceededLimit) {
+      this.#editor.showLimitError();
+      return;
+    }
 
     const saved = response.data;
     const isSaved = post ? response.status === 200 : response.status === 201;
-    if (!isSaved || !saved?.id) {
+    if (!isSaved || !saved?.uid) {
       this.#showError(response);
       return;
     }
@@ -441,7 +506,7 @@ export class ProfilePage {
       return;
     }
     this.#editor.setBusy(true);
-    const response = await api.deletePost(post.id);
+    const response = await api.deletePost(post.uid);
     if (this.#isDestroyed) {
       return;
     }
@@ -450,7 +515,7 @@ export class ProfilePage {
       this.#showError(response);
       return;
     }
-    this.#list.remove(post.id);
+    this.#list.remove(post.uid);
     this.#editor.close();
   }
 }

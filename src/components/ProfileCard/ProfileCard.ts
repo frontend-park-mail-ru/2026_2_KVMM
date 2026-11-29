@@ -9,6 +9,12 @@ export interface ProfileCardData {
   avatarPath: string | null;
   bio?: string;
   birthday?: string;
+  city?: string;
+  education?: string;
+  workplace?: string;
+  nickname?: string;
+  email?: string;
+  phone_number?: string;
   actions: string;
 }
 
@@ -16,19 +22,18 @@ const LOADING_NAME = "Загружаем имя";
 
 /**
  * Строки под карточкой: «О себе» и дата рождения, только заполненные.
- * @param bio Рассказ о себе.
- * @param birthday Дата рождения в формате ISO.
+ * @param details Поля для отображения.
+ * @param details.bio Рассказ о себе.
  * @returns Разметка блока или пустая строка, если показывать нечего.
  */
-function detailsTemplate(bio?: string, birthday?: string): string {
+function detailsTemplate({ bio }: ProfileCardData): string {
   const lines = [
     ["О себе", bio?.trim() ?? ""],
-    ["Дата рождения", birthday ? formatBirthday(birthday) : ""],
   ]
     .filter(([, value]) => value)
     .map(
       ([label, value]) =>
-        `<p class="profile-card__detail">${label}: ${escapeHtml(value)}</p>`,
+        `<p class="profile-card__detail"><span class="profile-card__label">${label}</span><span>${escapeHtml(value)}</span></p>`,
     );
   return lines.length
     ? `<div class="profile-card__details">${lines.join("")}</div>`
@@ -38,20 +43,17 @@ function detailsTemplate(bio?: string, birthday?: string): string {
 /**
  * Карточка профиля: аватар, имя, кнопки, «О себе» и дата рождения. Используется и на своей, и на чужой странице.
  * @param data Данные карточки.
- * @param data.name Имя или null, пока оно загружается.
- * @param data.avatarPath Путь к аватарке, пустая строка — её нет, null — ещё неизвестно.
- * @param data.bio Рассказ о себе.
- * @param data.birthday Дата рождения в формате ISO.
- * @param data.actions Разметка кнопок справа.
  * @returns Разметка карточки, данные с бэка экранированы.
  */
-export function profileCardTemplate({
-  name,
-  avatarPath,
-  bio,
-  birthday,
-  actions,
-}: ProfileCardData): string {
+export function profileCardTemplate(data: ProfileCardData): string {
+  const { name, avatarPath, actions } = data;
+  const facts = [
+    ["Город", data.city],
+    ["Образование", data.education],
+    ["Дата рождения", data.birthday ? formatBirthday(data.birthday) : ""],
+    ["Место работы", data.workplace],
+  ].filter(([, value]) => value?.trim());
+  const contacts = [data.phone_number, data.email].filter(Boolean);
   const title = name
     ? `<h1 class="profile-card__name" title="${escapeHtml(name)}">${escapeHtml(name)}</h1>`
     : `<h1 class="profile-card__name profile-card__name_loading">${LOADING_NAME}</h1>`;
@@ -59,10 +61,20 @@ export function profileCardTemplate({
     <section class="profile-card">
       <div class="profile-card__main">
         ${avatarTemplate("profile-card", name ?? "", avatarPath)}
-        ${title}
+        <div class="profile-card__identity">
+          ${title}
+          ${data.nickname ? `<p class="profile-card__nickname">@${escapeHtml(data.nickname)}</p>` : ""}
+          <div class="profile-card__facts">
+            ${facts.map(([label, value]) => `<span title="${label}"><span class="profile-card__fact-label">${label} </span>${escapeHtml(value ?? "")}</span>`).join("")}
+          </div>
+          <div class="profile-card__contacts">
+            ${contacts.map((value) => `<span>${escapeHtml(value ?? "")}</span>`).join("")}
+          </div>
+        </div>
         <div class="profile-card__actions">${actions}</div>
       </div>
-      ${detailsTemplate(bio, birthday)}
+      ${detailsTemplate(data)}
+      <div class="profile-card__interests"><span>Интересы</span><p>Интересы пока недоступны</p></div>
     </section>
   `;
 }

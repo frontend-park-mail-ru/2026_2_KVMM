@@ -46,7 +46,7 @@ const ITEMS: SidebarItem[] = [
     activeIcon: messagesActiveIcon,
     href: "/chats",
   },
-  { section: "communities", label: "Сообщества", icon: communitiesIcon },
+  { section: "communities", label: "Сообщества", icon: communitiesIcon, href: "/communities" },
   {
     section: "friends",
     label: "Друзья",
@@ -54,7 +54,7 @@ const ITEMS: SidebarItem[] = [
     activeIcon: friendsActiveIcon,
     href: "/friends",
   },
-  { section: "settings", label: "Настройки", icon: settingsIcon },
+  { section: "settings", label: "Настройки", icon: settingsIcon, href: "/settings" },
 ];
 
 const SLOGAN = "Nexly&nbsp;— Люди. Идеи. Ближе.";

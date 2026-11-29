@@ -27,7 +27,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    height: 42px;
+    min-height: var(--control-height);
     padding: 0 12px;
     color: var(--color-text);
     font: var(--font-body);
@@ -69,7 +69,7 @@
     align-items: center;
     justify-content: center;
     min-width: 20px;
-    height: 20px;
+    min-height: 20px;
     margin-left: auto;
     padding: 0 6px;
     border-radius: var(--radius-pill);

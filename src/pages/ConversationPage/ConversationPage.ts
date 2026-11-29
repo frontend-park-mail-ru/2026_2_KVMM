@@ -18,16 +18,18 @@ import { AppLayout } from "../../components/AppLayout/AppLayout";
 const MESSAGES = {
   loading: "Загружаем вашу переписку",
   empty: "Ваша история общения начинается сейчас!",
-  error: "Произошла ошибка, обновите страницу",
+  error: "Не удалось загрузить переписку",
 };
 
 const ERRORS = {
   empty: "Напишите что-то в этот чат",
   offline: "Нет соединения с сервером, попробуйте еще раз",
+  unconfirmed:
+    "Сервер не подтвердил отправку. Проверьте историю перед повторной отправкой",
   failed: "Не удалось отправить сообщение",
 };
 
-const OFFLINE_CODES = new Set(["timeout", "connection_lost", "stopped"]);
+const OFFLINE_CODES = new Set(["connection_lost", "stopped"]);
 const DELETED = "Сообщение удалено";
 const MAX_LENGTH = 256;
 const LOAD_OLDER_OFFSET = 80;
@@ -36,19 +38,26 @@ const STICK_TO_BOTTOM = 120;
 /**
  * Пузырь сообщения: свои справа, чужие слева, удалённые — серым курсивом. Текст экранируется.
  * @param message Сообщение.
- * @param myId id текущего пользователя.
+ * @param myUid UUID текущего пользователя.
+ * @param parent Сообщение, на которое ответили.
  * @returns Разметка сообщения.
  */
-function messageTemplate(message: ChatMessage, myId: number): string {
-  const mine = message.author_id === myId ? " conversation__message_mine" : "";
+function messageTemplate(message: ChatMessage, myUid: string, parent?: ChatMessage): string {
+  const mine = message.author_uid === myUid ? " conversation__message_mine" : "";
   const text =
     message.message_text === null
       ? `<p class="conversation__text conversation__text_deleted">${DELETED}</p>`
       : `<p class="conversation__text">${escapeHtml(message.message_text)}</p>`;
   return `
-    <li class="conversation__message${mine}" data-id="${message.id}">
+    <li class="conversation__message${mine}" data-uid="${escapeHtml(message.uid)}">
+      ${message.reply_from ? `
+        <blockquote class="conversation__quote">${escapeHtml(parent?.message_text ?? "Исходное сообщение недоступно")}</blockquote>
+      ` : ""}
       ${text}
-      <time class="conversation__date" datetime="${escapeHtml(message.created_at)}">${formatDate(message.created_at)}</time>
+      <div class="conversation__message-meta">
+        ${message.message_text !== null ? '<button class="conversation__reply" type="button" data-action="reply">Ответить</button>' : ""}
+        <time class="conversation__date" datetime="${escapeHtml(message.created_at)}">${formatDate(message.created_at)}</time>
+      </div>
     </li>
   `;
 }
@@ -56,18 +65,18 @@ function messageTemplate(message: ChatMessage, myId: number): string {
 /**
  * Аватарка чата в левой колонке. Текущий чат обведён и помечен aria-current.
  * @param chat Чат.
- * @param myId id текущего пользователя.
- * @param currentId Открытый чат.
+ * @param myUid UUID текущего пользователя.
+ * @param currentUid UUID открытого чата.
  * @returns Разметка пункта.
  */
-function railTemplate(chat: Chat, myId: number, currentId: number): string {
-  const { name, avatarPath } = partnerView(chatPartner(chat, myId));
-  const isCurrent = chat.id === currentId;
+function railTemplate(chat: Chat, myUid: string, currentUid: string): string {
+  const { name, avatarPath } = partnerView(chatPartner(chat, myUid));
+  const isCurrent = chat.uid === currentUid;
   const current = isCurrent ? ' aria-current="page"' : "";
   const modifier = isCurrent ? " conversation__chat_current" : "";
   return `
     <li class="conversation__rail-item">
-      <a class="conversation__chat${modifier}" href="/chats/${chat.id}" data-link draggable="false" title="${escapeHtml(name)}" aria-label="${escapeHtml(name)}"${current}>
+      <a class="conversation__chat${modifier}" href="/chats/${encodeURIComponent(chat.uid)}" data-link draggable="false" title="${escapeHtml(name)}" aria-label="${escapeHtml(name)}"${current}>
         ${avatarTemplate("conversation", name, avatarPath)}
       </a>
     </li>
@@ -84,6 +93,11 @@ const TEMPLATE = `
       <div class="conversation__messages" role="log" aria-live="polite">
         <ol class="conversation__list"></ol>
         <p class="conversation__notice conversation__notice_loading">${MESSAGES.loading}</p>
+        <button class="conversation__retry" type="button" hidden>Повторить загрузку</button>
+      </div>
+      <div class="conversation__reply-draft" hidden>
+        <p></p>
+        <button type="button" aria-label="Отменить ответ">×</button>
       </div>
       <form class="conversation__form" novalidate>
         <textarea class="conversation__input" name="message" rows="1" maxlength="${MAX_LENGTH}" placeholder="Введите текст сообщения" aria-label="Сообщение"></textarea>
@@ -102,7 +116,7 @@ const TEMPLATE = `
 export class ConversationPage {
   #parent: HTMLElement;
   #router: Router;
-  #chatId: number;
+  #chatUid: string;
   #root!: HTMLElement;
   #rail!: HTMLElement;
   #header!: HTMLElement;
@@ -113,9 +127,14 @@ export class ConversationPage {
   #input!: HTMLTextAreaElement;
   #send!: HTMLButtonElement;
   #error!: HTMLElement;
+  #retry!: HTMLButtonElement;
+  #replyDraft!: HTMLElement;
+  #replyTo?: ChatMessage;
+  #parents = new Map<string, ChatMessage>();
   #chats: Chat[] = [];
-  #messages = new Map<number, ChatMessage>();
-  #cursor = 0;
+  #messages = new Map<string, ChatMessage>();
+  #cursor = "";
+  #seenCursors = new Set<string>();
   #hasMore = false;
   #isLoading = false;
   #isStarted = false;
@@ -126,12 +145,12 @@ export class ConversationPage {
   /**
    * @param parent Контейнер страницы.
    * @param router Роутер для перехода на /login.
-   * @param params Параметры пути, id — чат.
+   * @param params Параметры пути, id — UUID чата.
    */
   constructor(parent: HTMLElement, router: Router, params: RouteParams) {
     this.#parent = parent;
     this.#router = router;
-    this.#chatId = Number(params.id);
+    this.#chatUid = params.id.toLowerCase();
   }
 
   /**
@@ -153,6 +172,25 @@ export class ConversationPage {
     this.#input = find(".conversation__input");
     this.#send = find(".conversation__send");
     this.#error = find(".conversation__error");
+    this.#retry = find(".conversation__retry");
+    this.#replyDraft = find(".conversation__reply-draft");
+    this.#setFormDisabled(true);
+    this.#retry.addEventListener("click", () => {
+      this.#isFailed = false;
+      this.#retry.hidden = true;
+      this.#showNotice(MESSAGES.loading);
+      void this.#loadOlder();
+    });
+    this.#replyDraft.querySelector("button")?.addEventListener("click", () => this.#setReply());
+    this.#list.addEventListener("click", (event) => {
+      const target = (event.target as Element).closest('[data-action="reply"]');
+      const uid = target?.closest<HTMLElement>("[data-uid]")?.dataset.uid;
+      const message = uid ? this.#messages.get(uid) : undefined;
+      if (message && !this.#send.disabled) {
+        this.#setReply(message);
+        this.#input.focus();
+      }
+    });
 
     root.addEventListener(
       "error",
@@ -185,7 +223,7 @@ export class ConversationPage {
     });
 
     this.#unsubscribe = chatSocket.onEvent((event) => this.#onEvent(event));
-    chatSocket.refresh([this.#chatId]);
+    chatSocket.refresh([this.#chatUid]);
     this.#loadChats();
     this.#loadOlder();
   }
@@ -207,11 +245,11 @@ export class ConversationPage {
   }
 
   /**
-   * id текущего пользователя.
-   * @returns id или 0, если сессии уже нет.
+   * UUID текущего пользователя.
+   * @returns UUID или пустая строка, если сессии уже нет.
    */
-  get #myId(): number {
-    return user.profile?.id ?? 0;
+  get #myUid(): string {
+    return user.profile?.uid ?? "";
   }
 
   /**
@@ -237,7 +275,7 @@ export class ConversationPage {
   #renderRail(): void {
     this.#chats.sort((a, b) => chatActivity(b) - chatActivity(a));
     this.#rail.innerHTML = this.#chats
-      .map((chat) => railTemplate(chat, this.#myId, this.#chatId))
+      .map((chat) => railTemplate(chat, this.#myUid, this.#chatUid))
       .join("");
   }
 
@@ -245,21 +283,23 @@ export class ConversationPage {
    * Показывает в шапке собеседника со ссылкой на его страницу. В чате с собой ссылка ведёт в свой профиль.
    */
   #renderHeader(): void {
-    const chat = this.#chats.find((item) => item.id === this.#chatId);
+    const chat = this.#chats.find((item) => item.uid === this.#chatUid);
     if (!chat) {
       return;
     }
-    const partner = chatPartner(chat, this.#myId);
+    const partner = chatPartner(chat, this.#myUid);
     const { name, avatarPath } = partnerView(partner);
     const href =
-      !partner || partner.id === this.#myId
+      !partner || partner.uid === this.#myUid
         ? "/profile"
-        : `/profile/${partner.id}`;
+        : `/profile/${encodeURIComponent(partner.uid)}`;
     this.#header.innerHTML = `
+      <a class="conversation__back" href="/chats" data-link>К чатам</a>
       <a class="conversation__person" href="${href}" data-link draggable="false">
         ${avatarTemplate("conversation", name, avatarPath)}
         <span class="conversation__name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
       </a>
+      <span class="conversation__presence" title="Статус собеседника пока недоступен">Статус недоступен</span>
     `;
     this.#header.classList.remove("conversation__header_hidden");
   }
@@ -273,7 +313,7 @@ export class ConversationPage {
       return;
     }
     this.#isLoading = true;
-    const response = await api.chatMessages(this.#chatId, this.#cursor);
+    const response = await api.chatMessages(this.#chatUid, this.#cursor);
     if (this.#isDestroyed) {
       return;
     }
@@ -285,18 +325,29 @@ export class ConversationPage {
     if (response.status !== 200 || !response.data?.messages) {
       this.#isFailed = true;
       this.#showNotice(MESSAGES.error);
-      this.#setFormDisabled(true);
+      this.#retry.hidden = false;
+      if (isFirst) {
+        this.#setFormDisabled(true);
+      }
       return;
     }
     this.#isStarted = true;
-    const next = nextCursor(this.#cursor, response.data);
+    if (isFirst) {
+      this.#setFormDisabled(false);
+    }
+    for (const parent of response.data.parents ?? []) {
+      this.#parents.set(parent.uid, parent);
+    }
+    this.#seenCursors.add(this.#cursor);
+    const next = nextCursor(this.#cursor, response.data, this.#seenCursors);
     this.#cursor = next.cursor;
     this.#hasMore = next.hasMore;
     const oldHeight = this.#scroller.scrollHeight;
     const oldTop = this.#scroller.scrollTop;
-    response.data.messages.forEach((message) =>
-      this.#messages.set(message.id, message),
-    );
+    const older = [...response.data.messages]
+      .reverse()
+      .map((message) => [message.uid, message] as const);
+    this.#messages = new Map([...older, ...this.#messages]);
     this.#renderMessages();
     if (isFirst) {
       this.#scrollToBottom();
@@ -310,12 +361,15 @@ export class ConversationPage {
   }
 
   /**
-   * Перерисовывает переписку по порядку id и показывает «Ваша история общения начинается сейчас!», если сообщений нет.
+   * Перерисовывает переписку от старых сообщений к новым и показывает подсказку для пустого диалога.
    */
   #renderMessages(): void {
-    const messages = [...this.#messages.values()].sort((a, b) => a.id - b.id);
+    const messages = [...this.#messages.values()];
     this.#list.innerHTML = messages
-      .map((message) => messageTemplate(message, this.#myId))
+      .map((message) => {
+        const uid = message.reply_from;
+        return messageTemplate(message, this.#myUid, uid ? this.#messages.get(uid) ?? this.#parents.get(uid) : undefined);
+      })
       .join("");
     this.#showNotice(messages.length ? "" : MESSAGES.empty);
   }
@@ -342,16 +396,16 @@ export class ConversationPage {
    * @param message Сообщение.
    */
   #addMessage(message: ChatMessage): void {
-    if (this.#messages.has(message.id) || this.#isFailed) {
+    if (this.#messages.has(message.uid) || this.#isFailed) {
       return;
     }
     const distance =
       this.#scroller.scrollHeight -
       this.#scroller.scrollTop -
       this.#scroller.clientHeight;
-    this.#messages.set(message.id, message);
+    this.#messages.set(message.uid, message);
     this.#renderMessages();
-    if (distance < STICK_TO_BOTTOM || message.author_id === this.#myId) {
+    if (distance < STICK_TO_BOTTOM || message.author_uid === this.#myUid) {
       this.#scrollToBottom();
     }
   }
@@ -364,10 +418,10 @@ export class ConversationPage {
     if (event.type !== "message") {
       return;
     }
-    if (event.chat_id === this.#chatId) {
+    if (event.chat_uid === this.#chatUid) {
       this.#addMessage(event.message);
     }
-    const chat = this.#chats.find((item) => item.id === event.chat_id);
+    const chat = this.#chats.find((item) => item.uid === event.chat_uid);
     if (chat) {
       chat.last_message = event.message;
       this.#renderRail();
@@ -380,6 +434,9 @@ export class ConversationPage {
    * Отправляет сообщение через сокет. Пустое не отправляется, пока идёт отправка, поле и кнопка заблокированы.
    */
   async #submit(): Promise<void> {
+    if (this.#send.disabled) {
+      return;
+    }
     const text = this.#input.value.trim();
     if (!text) {
       this.#setError(ERRORS.empty);
@@ -388,7 +445,7 @@ export class ConversationPage {
     }
     this.#setError("");
     this.#setFormDisabled(true);
-    const result = await chatSocket.send(this.#chatId, text);
+    const result = await chatSocket.send(this.#chatUid, text, this.#replyTo?.uid);
     if (this.#isDestroyed) {
       return;
     }
@@ -402,15 +459,27 @@ export class ConversationPage {
    */
   #onSent(result: SendResult): void {
     if (result.ok) {
+      this.#setReply();
       this.#input.value = "";
       this.#fitInput();
       this.#addMessage(result.message);
       this.#input.focus();
       return;
     }
+    if (result.code === "timeout") {
+      this.#setError(ERRORS.unconfirmed);
+      return;
+    }
     this.#setError(
       OFFLINE_CODES.has(result.code) ? ERRORS.offline : ERRORS.failed,
     );
+  }
+
+  #setReply(message?: ChatMessage): void {
+    this.#replyTo = message;
+    this.#replyDraft.hidden = !message;
+    const preview = this.#replyDraft.querySelector("p") as HTMLElement;
+    preview.textContent = message ? `Ответ на: ${message.message_text ?? DELETED}` : "";
   }
 
   /**
