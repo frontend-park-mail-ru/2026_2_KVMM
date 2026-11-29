@@ -251,6 +251,7 @@ export class PostList {
         parents?.forEach((parent) => this.#parents.set(parent.uid, parent));
         this.prepend(repost);
       } : undefined,
+	  onRemoveRepost: this.#config.showNewReposts ? (repostUid) => this.remove(repostUid) : undefined,
       onUnauthorized: this.#config.onUnauthorized,
     });
     this.#posts.set(post.uid, item);

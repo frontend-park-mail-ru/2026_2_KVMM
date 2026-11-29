@@ -2,7 +2,6 @@ import { api } from "../../modules/api";
 import type { Post as PostData, RepostResponse } from "../../modules/api";
 import { escapeHtml, formatDate } from "@nexly/utils";
 import commentIcon from "./icons/comment.svg";
-import shareIcon from "./icons/share.svg";
 import editIcon from "./icons/edit.svg";
 import { user } from "../../modules/user";
 import { postRuntime } from "../../modules/postRuntime";
@@ -19,6 +18,7 @@ export interface PostOptions {
   canEdit?: (post: PostData) => boolean;
   repostSource?: (uid: string) => PostData | undefined;
   onRepost?: (response: RepostResponse) => void;
+  onRemoveRepost?: (repostUid: string) => void;
   onUnauthorized?: () => void;
 }
 
@@ -113,8 +113,30 @@ function bodyTemplate({ post_text: text, media_urls: media = [] }: PostData): st
   `;
 }
 
-function template(post: PostData, canEdit: boolean, original?: PostData): string {
+// repostPreviewTemplate строит вложенную цепочку исходных публикаций репоста.
+function repostPreviewTemplate(
+  repostFrom: string,
+  repostSource: ((uid: string) => PostData | undefined) | undefined,
+  visited = new Set<string>(),
+): string {
+  const original = repostSource?.(repostFrom);
+  if (!original || visited.has(original.uid)) {
+    return `<p class="post__date">Исходная публикация недоступна</p>`;
+  }
+  visited.add(original.uid);
+  const parent = original.repost_from
+    ? `<section class="post__repost-preview post__repost-preview_nested">${repostPreviewTemplate(original.repost_from, repostSource, visited)}</section>`
+    : "";
+  return `${authorTemplate(original)}${bodyTemplate(original)}${parent}`;
+}
+
+function template(
+  post: PostData,
+  canEdit: boolean,
+  repostSource?: (uid: string) => PostData | undefined,
+): string {
   const likesId = `post-likes-${escapeHtml(post.uid)}`;
+  const reposted = Boolean(post.is_reposted_by_me);
   return `
     <article class="post">
       <header class="post__header">
@@ -124,9 +146,7 @@ function template(post: PostData, canEdit: boolean, original?: PostData): string
       ${bodyTemplate(post)}
       ${post.repost_from ? `
         <section class="post__repost-preview" aria-label="Исходная публикация">
-          ${original ? authorTemplate(original) + bodyTemplate(original)
-    + (original.repost_from ? '<p class="post__date">Репост автора</p>' : "")
-    : '<p class="post__date">Исходная публикация недоступна</p>'}
+          ${repostPreviewTemplate(post.repost_from, repostSource)}
         </section>
       ` : ""}
       <footer class="post__actions">
@@ -138,8 +158,8 @@ function template(post: PostData, canEdit: boolean, original?: PostData): string
           <img class="post__action-icon" draggable="false" src="${commentIcon}" width="20" height="20" alt="">
           <span>${escapeHtml(post.comments_count)}</span>
         </button>
-        <button class="post__action post__repost" type="button" title="Поделиться на своей странице" aria-label="Сделать репост">
-          <img class="post__action-icon" draggable="false" src="${shareIcon}" width="20" height="20" alt="">
+        <button class="post__action post__repost" type="button" title="${reposted ? "Убрать репост со своей страницы" : "Поделиться на своей странице"}" aria-label="${reposted ? "Убрать репост" : "Сделать репост"}" aria-pressed="${reposted}">
+          <span class="post__action-icon post__repost-icon" aria-hidden="true"></span>
           <span class="post__repost-count">${escapeHtml(post.reposts_count)}</span>
         </button>
         <p class="post__like-error" role="alert"></p>
@@ -234,8 +254,7 @@ export class Post {
       user.profile !== null && this.#post.author_profile_uid === user.profile.uid;
     const canEdit = Boolean(this.#options.onEdit) &&
       (this.#options.canEdit?.(this.#post) ?? isOwn);
-    const original = this.#post.repost_from ? this.#options.repostSource?.(this.#post.repost_from) : undefined;
-    return template(this.#post, canEdit, original);
+    return template(this.#post, canEdit, this.#options.repostSource);
   }
 
   /**
@@ -270,15 +289,44 @@ export class Post {
     this.#isReposting = true;
     this.#refreshRepostState();
     const uid = user.profile?.uid;
+    const removing = Boolean(this.#post.is_reposted_by_me);
     try {
       const confirmed = await confirmDialog({
-        message: "Поделиться публикацией на своей странице?",
-        confirm: "Поделиться",
+        message: removing
+          ? "Убрать репост с вашей страницы?"
+          : "Поделиться публикацией на своей странице?",
+        confirm: removing ? "Убрать" : "Поделиться",
         cancel: "Отменить",
       });
       if (!confirmed || !this.#element?.isConnected || uid !== user.profile?.uid) {
         return;
       }
+      if (removing) {
+        const response = await api.removeRepost(this.#post.uid);
+        if (!this.#element?.isConnected || uid !== user.profile?.uid) {
+          return;
+        }
+        if (response.status === 401) {
+          this.#options.onUnauthorized?.();
+          return;
+        }
+        const status = this.#element.querySelector<HTMLElement>(".post__repost-status")!;
+        if (response.status !== 200 || !response.data?.repost_uid) {
+          status.textContent = serverErrorMessage(response, "Не удалось удалить репост.");
+          status.classList.add("post__repost-status_error");
+          return;
+        }
+        this.#post = {
+          ...this.#post,
+          reposts_count: Math.max(0, this.#post.reposts_count - 1),
+          is_reposted_by_me: false,
+        };
+        status.textContent = "Репост удалён с вашей страницы.";
+        status.classList.remove("post__repost-status_error");
+        this.#options.onRemoveRepost?.(response.data.repost_uid);
+        return;
+      }
+
       const response = await api.repost(this.#post.uid);
       if (!this.#element?.isConnected || uid !== user.profile?.uid) {
         return;
@@ -293,7 +341,11 @@ export class Post {
         status.classList.add("post__repost-status_error");
         return;
       }
-      this.#post = { ...this.#post, reposts_count: this.#post.reposts_count + 1 };
+      this.#post = {
+        ...this.#post,
+        reposts_count: this.#post.reposts_count + 1,
+        is_reposted_by_me: true,
+      };
       status.textContent = "Репост опубликован на вашей странице.";
       status.classList.remove("post__repost-status_error");
       this.#options.onRepost?.(response.data);
@@ -307,6 +359,10 @@ export class Post {
     const button = this.#element?.querySelector<HTMLButtonElement>(".post__repost");
     if (button) {
       button.disabled = this.#isReposting;
+      const reposted = Boolean(this.#post.is_reposted_by_me);
+      button.setAttribute("aria-pressed", String(reposted));
+      button.setAttribute("aria-label", reposted ? "Убрать репост" : "Сделать репост");
+      button.title = reposted ? "Убрать репост со своей страницы" : "Поделиться на своей странице";
       button.querySelector(".post__repost-count")!.textContent = String(this.#post.reposts_count);
     }
   }

@@ -49,6 +49,7 @@ export interface Post {
   created_at: string;
   comments_count: number;
   reposts_count: number;
+  is_reposted_by_me: boolean;
   likes_count: number;
   is_liked_by_me: boolean;
   media_count: number;
@@ -85,6 +86,10 @@ export interface FeedResponse extends CursorPage {
 export interface RepostResponse {
   post: Post;
   parents?: Post[] | null;
+}
+
+export interface RemoveRepostResponse {
+  repost_uid: string;
 }
 
 /**
@@ -450,6 +455,10 @@ export const api = {
   },
   repost: (postUid: string) =>
     request<RepostResponse>("POST", "/posts/repost", { body: { repost_from: postUid } }),
+  removeRepost: (postUid: string) => {
+    const params = new URLSearchParams({ repost_from: postUid });
+    return request<RemoveRepostResponse>("DELETE", `/posts/repost?${params}`);
+  },
   saveCommunityPost: (communityUid: string, text: string, postUid?: string) =>
     request<Post>(postUid ? "PATCH" : "POST", postUid ? "/community-posts/update" : "/community-posts/create", {
       body: { community_uid: communityUid, post_uid: postUid, post_text: text },
