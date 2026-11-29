@@ -540,7 +540,11 @@ export const api = {
       `/posts/user?${postPageQuery(cursor, limit, profileUid)}`,
     ),
   postsRuntime: (signal: AbortSignal) =>
-    request<{ max_text_length: number; likes_enabled: boolean } & Record<string, unknown>>(
+    request<{
+      max_text_length: number;
+      likes_enabled: boolean;
+      "frontend.setting"?: boolean;
+    }>(
       "GET", "/posts/runtime", { cache: "no-store", signal },
     ),
   createPost: (text: string) =>

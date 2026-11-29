@@ -9,6 +9,7 @@ import friendsIcon from "./icons/friends.svg";
 import friendsActiveIcon from "./icons/friends-active.svg";
 import settingsIcon from "./icons/settings.svg";
 import { friendRequests } from "../../modules/friendRequests";
+import { postRuntime } from "../../modules/postRuntime";
 
 /**
  * Раздел меню.
@@ -94,11 +95,14 @@ function itemTemplate(
  * @returns Разметка меню.
  */
 function template(active: SidebarSection | null): string {
+  const items = ITEMS.filter(
+    (item) => item.section !== "settings" || postRuntime.settingsEnabled,
+  );
   return `
     <aside class="sidebar">
       <nav class="sidebar__menu" aria-label="Разделы">
         <ul class="sidebar__list">
-          ${ITEMS.map((item) => itemTemplate(item, active)).join("")}
+          ${items.map((item) => itemTemplate(item, active)).join("")}
         </ul>
       </nav>
       <p class="sidebar__slogan">${SLOGAN}</p>
@@ -131,6 +135,8 @@ function showRequests(badge: HTMLElement, count: number): void {
 export class Sidebar {
   #parent: HTMLElement;
   #section: SidebarSection | null;
+  #stopFriendRequestsWatch?: () => void;
+  #stopRuntimeWatch?: () => void;
 
   /**
    * @param parent Контейнер, в который вставляется меню.
@@ -145,17 +151,30 @@ export class Sidebar {
    * Вставляет меню в контейнер и подписывает значок заявок на обновления. Подписка снимается сама, когда меню уходит со страницы.
    */
   render(): void {
-    this.#parent.insertAdjacentHTML("beforeend", template(this.#section));
+    this.#renderMenu();
+    this.#stopRuntimeWatch = postRuntime.onChange(() => {
+      if (!this.#parent.isConnected) {
+        this.#stopRuntimeWatch?.();
+        return;
+      }
+      this.#renderMenu();
+    });
+  }
+
+  /** Перерисовывает список, когда runtime-флаг меняет состав пунктов. */
+  #renderMenu(): void {
+    this.#stopFriendRequestsWatch?.();
+    this.#parent.innerHTML = template(this.#section);
     const badge = this.#parent.querySelector<HTMLElement>(".sidebar__badge");
     if (!badge) {
       return;
     }
     showRequests(badge, friendRequests.count);
-    const unsubscribe = friendRequests.onChange((count) => {
+    this.#stopFriendRequestsWatch = friendRequests.onChange((count) => {
       if (badge.isConnected) {
         showRequests(badge, count);
       } else {
-        unsubscribe();
+        this.#stopFriendRequestsWatch?.();
       }
     });
   }

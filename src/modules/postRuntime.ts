@@ -5,14 +5,22 @@ import { MAX_LENGTH } from "./validation";
 const MAX_CONFIGURED_LENGTH = 2048;
 const REFRESH_INTERVAL = 15_000;
 const REQUEST_TIMEOUT = 8_000;
-const DEFAULT_RUNTIME = { maxTextLength: MAX_LENGTH.post, likesEnabled: true };
+const DEFAULT_RUNTIME = {
+  maxTextLength: MAX_LENGTH.post,
+  likesEnabled: true,
+  settingsEnabled: false,
+};
 let runtime = DEFAULT_RUNTIME;
 let profileUid: string | undefined;
 let pendingRequest: AbortController | undefined;
 const listeners = new Set<() => void>();
 
 function setRuntime(next: typeof DEFAULT_RUNTIME): void {
-  if (runtime.maxTextLength === next.maxTextLength && runtime.likesEnabled === next.likesEnabled) {
+  if (
+    runtime.maxTextLength === next.maxTextLength &&
+    runtime.likesEnabled === next.likesEnabled &&
+    runtime.settingsEnabled === next.settingsEnabled
+  ) {
     return;
   }
   runtime = next;
@@ -29,6 +37,11 @@ export const postRuntime = {
   /** @returns Доступно ли текущему пользователю изменение лайков. */
   get likesEnabled(): boolean {
     return runtime.likesEnabled;
+  },
+
+  /** @returns Доступен ли тестовый раздел настроек текущему пользователю. */
+  get settingsEnabled(): boolean {
+    return runtime.settingsEnabled;
   },
 
   /** Запоминает отказ сервера для текущей сессии до следующего снимка. */
@@ -84,9 +97,13 @@ export const postRuntime = {
     const validLimit = typeof limit === "number" && Number.isInteger(limit) &&
       limit >= 1 && limit <= MAX_CONFIGURED_LENGTH;
     const likesEnabled = data?.likes_enabled;
+    const settingsEnabled = data?.["frontend.setting"];
     setRuntime({
       maxTextLength: validLimit ? limit : runtime.maxTextLength,
       likesEnabled: typeof likesEnabled === "boolean" ? likesEnabled : runtime.likesEnabled,
+      settingsEnabled: typeof settingsEnabled === "boolean"
+        ? settingsEnabled
+        : runtime.settingsEnabled,
     });
   },
 
