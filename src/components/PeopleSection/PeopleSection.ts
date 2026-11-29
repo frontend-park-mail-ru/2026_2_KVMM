@@ -28,8 +28,9 @@ export interface PeoplePage {
 export interface PeopleSectionConfig {
   title: string;
   actions: PersonAction[];
+  emptyMessage?: string;
   load: (cursor: number) => Promise<ApiResult<PeoplePage>>;
-  onAction: (action: string, person: ShortProfile) => void;
+  onAction?: (action: string, person: ShortProfile) => void;
 }
 
 const MORE_ERROR = "Не удалось загрузить, попробуйте ещё раз";
@@ -44,6 +45,7 @@ function template(title: string): string {
     <section class="people people_hidden">
       <h2 class="people__title">${escapeHtml(title)}</h2>
       <ul class="people__list"></ul>
+      <p class="people__empty" role="status" hidden></p>
       <p class="people__error" role="alert"></p>
       <button class="people__more people__more_hidden" type="button">Смотреть еще</button>
     </section>
@@ -84,6 +86,7 @@ export class PeopleSection {
   #element!: HTMLElement;
   #list!: HTMLElement;
   #error!: HTMLElement;
+  #empty!: HTMLElement;
   #more!: HTMLButtonElement;
   #people = new Map<string, ShortProfile>();
   #cursor = 0;
@@ -112,8 +115,10 @@ export class PeopleSection {
   render(): void {
     this.#parent.insertAdjacentHTML("beforeend", template(this.#config.title));
     this.#element = this.#parent.lastElementChild as HTMLElement;
+    this.#element.classList.toggle("people_hidden", !this.#config.emptyMessage);
     this.#list = this.#element.querySelector(".people__list") as HTMLElement;
     this.#error = this.#element.querySelector(".people__error") as HTMLElement;
+    this.#empty = this.#element.querySelector(".people__empty") as HTMLElement;
     this.#more = this.#element.querySelector(
       ".people__more",
     ) as HTMLButtonElement;
@@ -126,7 +131,7 @@ export class PeopleSection {
       const uid = button?.closest<HTMLElement>("[data-uid]")?.dataset.uid;
       const person = uid ? this.#people.get(uid) : undefined;
       if (button && person) {
-        this.#config.onAction(button.dataset.action ?? "", person);
+        this.#config.onAction?.(button.dataset.action ?? "", person);
       }
     });
   }
@@ -137,13 +142,20 @@ export class PeopleSection {
    */
   async load(): Promise<number> {
     this.#more.disabled = true;
+    this.#empty.hidden = !this.#config.emptyMessage || this.count > 0;
+    this.#empty.textContent = "Загружаем список…";
     this.setError("");
     const response = await this.#config.load(this.#cursor);
     this.#more.disabled = false;
+    this.#empty.hidden = true;
     const { status, data } = response;
     if (status !== 200 || !data?.people) {
-      if (this.count > 0) {
+      if (this.count > 0 || this.#config.emptyMessage) {
         this.setError(MORE_ERROR);
+      }
+      if (this.#config.emptyMessage) {
+        this.#more.textContent = "Повторить загрузку";
+        this.#more.classList.remove("people__more_hidden");
       }
       return status;
     }
@@ -155,6 +167,11 @@ export class PeopleSection {
       data,
     ));
     this.#update();
+    this.#more.textContent = "Смотреть ещё";
+    if (this.#config.emptyMessage && this.count === 0) {
+      this.#empty.textContent = this.#config.emptyMessage;
+      this.#empty.hidden = false;
+    }
     return status;
   }
 
@@ -274,7 +291,7 @@ export class PeopleSection {
   #update(): void {
     this.#element.classList.toggle(
       "people_hidden",
-      this.count === 0 && !this.#hasMore,
+      this.count === 0 && !this.#hasMore && !this.#config.emptyMessage,
     );
     this.#more.classList.toggle("people__more_hidden", !this.#hasMore);
   }

@@ -4,6 +4,9 @@ import { user } from "../../modules/user";
 import { NETWORK_ERROR } from "../../modules/errors";
 import { friendRequests } from "../../modules/friendRequests";
 import { readSearch, searchPath } from "../../modules/search";
+import { displayName } from "../../modules/profileName";
+import { escapeHtml } from "@nexly/utils";
+import { avatarTemplate } from "../../modules/avatar";
 import { Header } from "../Header/Header";
 import { Sidebar } from "../Sidebar/Sidebar";
 import type { SidebarSection } from "../Sidebar/Sidebar";
@@ -22,11 +25,11 @@ function template(): string {
         <aside class="app-layout__discovery" aria-label="Популярное в Nexly">
           <section class="app-layout__discovery-card">
             <h2>Популярные авторы</h2>
-            <p>Подборка пока недоступна</p>
+            <p role="status">Загружаем…</p>
           </section>
           <section class="app-layout__discovery-card">
             <h2>Популярные сообщества</h2>
-            <p>Подборка пока недоступна</p>
+            <p role="status">Загружаем…</p>
           </section>
         </aside>
       </div>
@@ -82,7 +85,36 @@ export class AppLayout {
       layout.querySelector(".app-layout__aside") as HTMLElement,
       this.#section,
     ).render();
+    void this.#loadDiscovery(layout);
     return layout.querySelector(".app-layout__main") as HTMLElement;
+  }
+
+  async #loadDiscovery(layout: HTMLElement): Promise<void> {
+    const cards = layout.querySelectorAll<HTMLElement>(".app-layout__discovery-card");
+    const [profiles, communities] = await Promise.all([
+      api.popularProfiles(0, 5),
+      api.popularCommunities(0, 5),
+    ]);
+    if (!layout.isConnected) {
+      return;
+    }
+    const render = (card: HTMLElement, links: string[] | null): void => {
+      const status = card.querySelector("p")!;
+      if (!links) {
+        status.textContent = "Не удалось загрузить подборку";
+      } else if (!links.length) {
+        status.textContent = "Пока никого нет";
+      } else {
+        status.remove();
+        card.insertAdjacentHTML("beforeend", `<ul>${links.join("")}</ul>`);
+      }
+    };
+    render(cards[0], profiles.status === 200 && Array.isArray(profiles.data?.profiles)
+      ? profiles.data.profiles.map((profile) => `<li><a data-link href="/profile/${encodeURIComponent(profile.uid)}">${avatarTemplate("app-layout", displayName(profile), profile.avatar_urls ?? "")}<span>${escapeHtml(displayName(profile))}</span></a></li>`)
+      : null);
+    render(cards[1], communities.status === 200 && Array.isArray(communities.data?.communities)
+      ? communities.data.communities.map((community) => `<li><a data-link href="/communities/${encodeURIComponent(community.uid)}">${avatarTemplate("app-layout", community.community_name, community.avatar_url ?? "")}<span>${escapeHtml(community.community_name)}</span></a></li>`)
+      : null);
   }
 
   /**

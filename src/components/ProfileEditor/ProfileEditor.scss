@@ -6,13 +6,6 @@
   border-radius: var(--radius-card);
   background: var(--color-surface);
 
-  &__remove-avatar {
-    align-self: flex-start;
-    padding-block: 6px;
-    color: var(--color-error);
-    text-decoration: underline;
-  }
-
   &_hidden {
     display: none;
   }

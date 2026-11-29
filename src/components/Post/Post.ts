@@ -1,5 +1,5 @@
 import { api } from "../../modules/api";
-import type { Post as PostData } from "../../modules/api";
+import type { Post as PostData, RepostResponse } from "../../modules/api";
 import { escapeHtml, formatDate } from "@nexly/utils";
 import commentIcon from "./icons/comment.svg";
 import shareIcon from "./icons/share.svg";
@@ -9,13 +9,16 @@ import { postRuntime } from "../../modules/postRuntime";
 import { people } from "../../modules/people";
 import { avatarTemplate } from "../../modules/avatar";
 import { serverErrorMessage } from "../../modules/errors";
+import { confirmDialog } from "../Dialog/Dialog";
 
 /**
  * Обработчики правки своего поста и окончания сессии.
  */
 export interface PostOptions {
   onEdit?: (post: PostData) => void;
-  canEditAll?: boolean;
+  canEdit?: (post: PostData) => boolean;
+  repostSource?: (uid: string) => PostData | undefined;
+  onRepost?: (response: RepostResponse) => void;
   onUnauthorized?: () => void;
 }
 
@@ -70,32 +73,23 @@ function mediaTemplate(path: string): string {
 }
 
 /**
- * Адрес страницы автора: своя — /profile, чужая — /profile/uid. У постов сообществ ссылки нет.
+ * Адрес страницы сообщества или профиля автора.
  * @param post Пост.
  * @returns Путь или пустая строка.
  */
 function authorPath(post: PostData): string {
   const uid = post.author_profile_uid;
   if (!uid) {
-    return "";
+    return post.author_community_uid ? `/communities/${encodeURIComponent(post.author_community_uid)}` : "";
   }
   return uid === user.profile?.uid
     ? "/profile"
     : `/profile/${encodeURIComponent(uid)}`;
 }
 
-/**
- * Разметка поста: автор со ссылкой на его страницу, дата, карандаш для своих постов, текст, вложения и кнопки реакций. Данные бэка экранируются.
- * @param post Пост.
- * @param canEdit Показывать ли карандаш правки.
- * @returns Разметка поста.
- */
-function template(post: PostData, canEdit: boolean): string {
-  const { author, post_text: text, media_urls: media = [] } = post;
+function authorTemplate(post: PostData): string {
+  const { author } = post;
   const authorName = author.name;
-  const likesId = `post-likes-${escapeHtml(post.uid)}`;
-  const visual = media.filter((path) => mediaKind(path) !== "file");
-  const files = media.filter((path) => mediaKind(path) === "file");
   const path = authorPath(post);
   const authorBlock = `
     ${avatarTemplate("post", author.name, author.avatar_urls ?? "")}
@@ -104,19 +98,37 @@ function template(post: PostData, canEdit: boolean): string {
       <time class="post__date" datetime="${escapeHtml(post.created_at)}">${formatDate(post.created_at)}</time>
     </div>
   `;
-  const profile = path
+  return path
     ? `<a class="post__profile" href="${path}" data-link draggable="false">${authorBlock}</a>`
     : `<div class="post__profile">${authorBlock}</div>`;
+}
 
+function bodyTemplate({ post_text: text, media_urls: media = [] }: PostData): string {
+  const visual = media.filter((path) => mediaKind(path) !== "file");
+  const files = media.filter((path) => mediaKind(path) === "file");
+  return `
+    ${text ? `<p class="post__text post__text_collapsed">${escapeHtml(text)}</p>` : ""}
+    ${visual.map(mediaTemplate).join("")}
+    ${files.length ? `<div class="post__files">${files.map(mediaTemplate).join("")}</div>` : ""}
+  `;
+}
+
+function template(post: PostData, canEdit: boolean, original?: PostData): string {
+  const likesId = `post-likes-${escapeHtml(post.uid)}`;
   return `
     <article class="post">
       <header class="post__header">
-        ${profile}
+        ${authorTemplate(post)}
         ${canEdit ? `<button class="post__edit" type="button" aria-label="Редактировать пост"><img class="post__edit-icon" draggable="false" src="${editIcon}" width="20" height="48" alt=""></button>` : ""}
       </header>
-      ${text ? `<p class="post__text post__text_collapsed">${escapeHtml(text)}</p>` : ""}
-      ${visual.map(mediaTemplate).join("")}
-      ${files.length ? `<div class="post__files">${files.map(mediaTemplate).join("")}</div>` : ""}
+      ${bodyTemplate(post)}
+      ${post.repost_from ? `
+        <section class="post__repost-preview" aria-label="Исходная публикация">
+          ${original ? authorTemplate(original) + bodyTemplate(original)
+    + (original.repost_from ? '<p class="post__date">Репост автора</p>' : "")
+    : '<p class="post__date">Исходная публикация недоступна</p>'}
+        </section>
+      ` : ""}
       <footer class="post__actions">
         <button class="post__action post__like" type="button" aria-label="Нравится" aria-pressed="${Boolean(post.is_liked_by_me)}" aria-describedby="${likesId}">
           <span class="post__action-icon post__like-icon" aria-hidden="true"></span>
@@ -126,11 +138,12 @@ function template(post: PostData, canEdit: boolean): string {
           <img class="post__action-icon" draggable="false" src="${commentIcon}" width="20" height="20" alt="">
           <span>${escapeHtml(post.comments_count)}</span>
         </button>
-        <button class="post__action" type="button" disabled title="Репосты пока недоступны" aria-label="Репосты пока недоступны">
+        <button class="post__action post__repost" type="button" title="Поделиться на своей странице" aria-label="Сделать репост">
           <img class="post__action-icon" draggable="false" src="${shareIcon}" width="20" height="20" alt="">
-          <span>${escapeHtml(post.reposts_count)}</span>
+          <span class="post__repost-count">${escapeHtml(post.reposts_count)}</span>
         </button>
         <p class="post__like-error" role="alert"></p>
+        <p class="post__repost-status" role="status"></p>
       </footer>
     </article>
   `;
@@ -145,6 +158,7 @@ export class Post {
   #options: PostOptions;
   #element: HTMLElement | null = null;
   #isUpdatingLike = false;
+  #isReposting = false;
 
   /**
    * @param parent Список постов.
@@ -182,7 +196,7 @@ export class Post {
    * @param post Пост из ответа бэка.
    */
   update(post: PostData): void {
-    this.#post = post;
+    this.#post = { ...post, repost_from: post.repost_from ?? this.#post.repost_from };
     if (!this.#element) {
       return;
     }
@@ -190,6 +204,17 @@ export class Post {
     const element = this.#element.nextElementSibling as HTMLElement;
     this.#element.remove();
     this.#bind(element);
+  }
+
+  /**
+   * Обновляет фото, сохраняя состояние публикации.
+   * @param url Путь к фотографии автора.
+   * @param communityUid Если задан, обновляет фото только у постов от имени этого сообщества.
+   */
+  setAuthorAvatar(url: string, communityUid?: string): void {
+    if (!communityUid || this.#post.author_community_uid === communityUid) {
+      this.update({ ...this.#post, author: { ...this.#post.author, avatar_urls: url } });
+    }
   }
 
   /**
@@ -207,7 +232,10 @@ export class Post {
   #markup(): string {
     const isOwn =
       user.profile !== null && this.#post.author_profile_uid === user.profile.uid;
-    return template(this.#post, Boolean(this.#options.onEdit) && (isOwn || this.#options.canEditAll === true));
+    const canEdit = Boolean(this.#options.onEdit) &&
+      (this.#options.canEdit?.(this.#post) ?? isOwn);
+    const original = this.#post.repost_from ? this.#options.repostSource?.(this.#post.repost_from) : undefined;
+    return template(this.#post, canEdit, original);
   }
 
   /**
@@ -222,11 +250,64 @@ export class Post {
     element
       .querySelector(".post__like")
       ?.addEventListener("click", () => this.#toggleLike());
+    element
+      .querySelector(".post__repost")
+      ?.addEventListener("click", () => void this.#repost());
     this.refreshLikeState();
+    this.#refreshRepostState();
 
-    const text = element.querySelector<HTMLElement>(".post__text");
-    if (text && text.scrollHeight > text.clientHeight) {
-      this.#addShowMore(text);
+    element.querySelectorAll<HTMLElement>(".post__text").forEach((text) => {
+      if (text.scrollHeight > text.clientHeight) {
+        this.#addShowMore(text);
+      }
+    });
+  }
+
+  async #repost(): Promise<void> {
+    if (this.#isReposting) {
+      return;
+    }
+    this.#isReposting = true;
+    this.#refreshRepostState();
+    const uid = user.profile?.uid;
+    try {
+      const confirmed = await confirmDialog({
+        message: "Поделиться публикацией на своей странице?",
+        confirm: "Поделиться",
+        cancel: "Отменить",
+      });
+      if (!confirmed || !this.#element?.isConnected || uid !== user.profile?.uid) {
+        return;
+      }
+      const response = await api.repost(this.#post.uid);
+      if (!this.#element?.isConnected || uid !== user.profile?.uid) {
+        return;
+      }
+      if (response.status === 401) {
+        this.#options.onUnauthorized?.();
+        return;
+      }
+      const status = this.#element.querySelector<HTMLElement>(".post__repost-status")!;
+      if (response.status !== 201 || !response.data?.post?.uid) {
+        status.textContent = serverErrorMessage(response, "Не удалось сделать репост.");
+        status.classList.add("post__repost-status_error");
+        return;
+      }
+      this.#post = { ...this.#post, reposts_count: this.#post.reposts_count + 1 };
+      status.textContent = "Репост опубликован на вашей странице.";
+      status.classList.remove("post__repost-status_error");
+      this.#options.onRepost?.(response.data);
+    } finally {
+      this.#isReposting = false;
+      this.#refreshRepostState();
+    }
+  }
+
+  #refreshRepostState(): void {
+    const button = this.#element?.querySelector<HTMLButtonElement>(".post__repost");
+    if (button) {
+      button.disabled = this.#isReposting;
+      button.querySelector(".post__repost-count")!.textContent = String(this.#post.reposts_count);
     }
   }
 

@@ -126,6 +126,7 @@ sw.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/onlineconf/") ||
     url.pathname.startsWith("/api/onlineconf/admin/") ||
     url.pathname === "/api/posts/runtime" ||
+    url.pathname === "/api/community-posts/suggestions" ||
     url.pathname === "/api/profiles/search" ||
     url.pathname === "/api/communities/search" ||
     (url.pathname === "/api/profile/avatars" && request.cache === "no-store") ||

@@ -144,6 +144,24 @@ export class FriendsPage {
     [this.#incoming, this.#sent, this.#suggestions, this.#friends].forEach(
       (section) => section.render(),
     );
+    const popular = new PeopleSection(main, {
+      title: "Популярные пользователи",
+      actions: [],
+      emptyMessage: "Пока нет популярных пользователей.",
+      load: async (offset) => {
+        const { status, data } = await api.popularProfiles(offset, 10);
+        return {
+          status,
+          data: data && Array.isArray(data.profiles) ? {
+            people: data.profiles,
+            has_more: data.has_more,
+            next_cursor: data.offset + data.limit,
+          } : null,
+        };
+      },
+    });
+    popular.render();
+    void popular.load();
     this.#unsubscribeRequests = friendRequests.onRefresh(
       ({ profiles, pageSize, hasMore }) =>
         this.#incoming.sync(profiles, pageSize, hasMore),

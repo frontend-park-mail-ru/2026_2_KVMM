@@ -181,6 +181,12 @@ export class CommunitiesPage {
         load: loadSubscriptions,
       }, onUnauthorized),
       new CommunityList(main, {
+        title: "Популярные сообщества",
+        empty: "Пока нет популярных сообществ.",
+        load: api.popularCommunities,
+        subscriptions: loadSubscriptions,
+      }, onUnauthorized, () => this.#router.navigate("/communities", true)),
+      new CommunityList(main, {
         title: "Все сообщества",
         empty: "Сообществ пока нет.",
         load: api.communities,

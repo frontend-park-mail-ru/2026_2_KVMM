@@ -133,6 +133,19 @@
     border-radius: var(--radius-card);
   }
 
+  &__repost-preview {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-field);
+
+    > p {
+      margin: 0;
+    }
+  }
+
   &__files {
     display: flex;
     flex-wrap: wrap;
@@ -218,7 +231,13 @@
     mask: url("@/components/Post/icons/like.svg") center / contain no-repeat;
   }
 
-  &__like-error {
+  &__repost:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  &__like-error,
+  &__repost-status {
     flex-basis: 100%;
     margin: 0;
     color: var(--color-error);
@@ -228,10 +247,18 @@
       position: absolute;
     }
   }
+
+  &__repost-status {
+    color: var(--color-text-secondary);
+
+    &_error {
+      color: var(--color-error);
+    }
+  }
 }
 
 @media (pointer: coarse) {
-  .post__like {
+  .post__action {
     min-height: 44px;
   }
 }

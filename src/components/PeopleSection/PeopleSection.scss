@@ -144,6 +144,12 @@
     }
   }
 
+  &__empty {
+    margin: 0;
+    color: var(--color-text-secondary);
+    font: var(--font-caption);
+  }
+
   &__more {
     align-self: flex-start;
     min-height: 24px;

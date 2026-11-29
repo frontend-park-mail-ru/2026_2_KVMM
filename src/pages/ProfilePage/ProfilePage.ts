@@ -105,7 +105,6 @@ export class ProfilePage {
     this.#profileEditor = new ProfileEditor(main, {
       onSubmit: (changes) => this.#saveProfile(changes),
       onCancel: () => this.#closeProfileEditor(),
-      onRemoveAvatar: () => void this.#removeAvatar(),
     });
     this.#profileEditor.render();
 
@@ -119,6 +118,7 @@ export class ProfilePage {
       load: (cursor, limit) => api.userPosts(profile.uid, cursor, limit),
       messages: MESSAGES,
       onEdit: (post) => this.#editPost(post),
+      showNewReposts: true,
       onUnauthorized: () => this.#goToLogin(),
     });
     this.#list.render();
@@ -195,51 +195,10 @@ export class ProfilePage {
       return;
     }
     this.#avatarPath = status === 200 ? (data?.avatars?.[0]?.url ?? "") : "";
+    if (status === 200) {
+      this.#list.setAuthorAvatar(this.#avatarPath);
+    }
     this.#renderCard(user.profile as Profile);
-  }
-
-  async #removeAvatar(): Promise<void> {
-    const confirmed = await confirmDialog({
-      message: "Удалить текущую фотографию профиля?",
-      confirm: "Удалить",
-      cancel: "Отменить",
-    });
-    if (!confirmed || this.#isDestroyed || !this.#profileEditor.isOpen) {
-      return;
-    }
-    this.#profileEditor.setBusy(true);
-    this.#profileEditor.setError("");
-    const list = await api.avatars();
-    if (this.#isDestroyed) {
-      return;
-    }
-    const avatar = list.data?.avatars?.find(({ url }) => url === this.#avatarPath);
-    if (list.status !== 200) {
-      this.#profileEditor.setBusy(false);
-      this.#showProfileError(list);
-      return;
-    }
-    if (avatar) {
-      const result = await api.deleteAvatar(avatar.uid);
-      if (this.#isDestroyed) {
-        return;
-      }
-      if (result.status !== 204 && result.status !== 404) {
-        this.#profileEditor.setBusy(false);
-        if (result.status === 400 && result.data?.code === "invalid_avatar_id") {
-          this.#profileEditor.setError("Сервер отклонил удаление фотографии. Фото осталось в профиле.");
-        } else {
-          this.#showProfileError(result);
-        }
-        return;
-      }
-    }
-    await this.#loadAvatar();
-    if (this.#isDestroyed) {
-      return;
-    }
-    this.#profileEditor.setAvatar(this.#avatarPath ? api.mediaUrl(this.#avatarPath) : "");
-    this.#profileEditor.setBusy(false);
   }
 
   /**
@@ -395,6 +354,7 @@ export class ProfilePage {
     }
     if (response.status === 201 && response.data?.url) {
       this.#avatarPath = response.data.url;
+      this.#list.setAuthorAvatar(this.#avatarPath);
       this.#renderCard(user.profile as Profile);
       this.#profileEditor.setAvatar(api.mediaUrl(this.#avatarPath));
       return true;

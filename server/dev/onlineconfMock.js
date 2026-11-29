@@ -223,7 +223,14 @@ function registerOnlineConfMock(app, mode) {
         const limit = entries.find(entry =>
             entry.scope === 'posts' && entry.name === 'max_text_length' && entry.kind === 'config',
         );
-        res.json({ max_text_length: limit?.value ?? 256, likes_enabled: mockLikesEnabled() });
+        const runtime = { max_text_length: limit?.value ?? 256, likes_enabled: mockLikesEnabled() };
+        for (const entry of entries) {
+            if (entry.scope === 'frontend' || entry.scope === 'posts') {
+                runtime[entry.scope + '.' + entry.name] = entry.kind === 'config'
+                    ? entry.value : evaluateMockFlag(entry, MOCK_VIEWER_UID).enabled;
+            }
+        }
+        res.json(runtime);
     });
     app.put('/api/posts/:uid/like', rejectDisabledLike);
     app.delete('/api/posts/:uid/like', rejectDisabledLike);

@@ -121,7 +121,23 @@
     white-space: nowrap;
   }
 
-  &__back,
+  &__back {
+    display: grid;
+    flex: 0 0 44px;
+    min-height: 44px;
+    place-items: center;
+    border-radius: var(--radius-round);
+    color: var(--color-link);
+
+    &:hover {
+      background: var(--color-field);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-primary);
+    }
+  }
+
   &__reply,
   &__retry {
     color: var(--color-link);

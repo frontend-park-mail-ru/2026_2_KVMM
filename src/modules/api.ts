@@ -43,6 +43,8 @@ export interface Post {
   uid: string;
   post_text?: string;
   author_profile_uid?: string;
+  author_community_uid?: string;
+  repost_from?: string;
   author: PostAuthor;
   created_at: string;
   comments_count: number;
@@ -77,6 +79,12 @@ interface SearchCommunitiesResponse extends CursorPage {
  */
 export interface FeedResponse extends CursorPage {
   posts: Post[];
+  parents?: Post[] | null;
+}
+
+export interface RepostResponse {
+  post: Post;
+  parents?: Post[] | null;
 }
 
 /**
@@ -120,6 +128,10 @@ export interface ShortProfile {
   surname?: string;
   patronymic?: string;
   avatar_urls?: string;
+}
+
+export interface CommunityMember extends ShortProfile {
+  role: "owner" | "admin" | "moderator" | "member";
 }
 
 /**
@@ -349,10 +361,14 @@ function postPageQuery(
  * Строит параметры поискового запроса.
  * @param query Текст поиска.
  * @param cursor Курсор из выдачи или пустая строка для первой страницы.
+ * @param limit Максимальное число результатов, если серверный размер страницы нужно изменить.
  * @returns Параметры запроса.
  */
-function searchQuery(query: string, cursor: string): URLSearchParams {
+function searchQuery(query: string, cursor: string, limit?: number): URLSearchParams {
   const params = new URLSearchParams({ q: query });
+  if (limit !== undefined) {
+    params.set("limit", String(limit));
+  }
   if (cursor) {
     params.set("cursor", cursor);
   }
@@ -371,12 +387,18 @@ export const api = {
   logout: () => request<null>("POST", "/auth/logout"),
   feed: (cursor: string, limit: number) =>
     request<FeedResponse>("GET", `/feed?${postPageQuery(cursor, limit)}`),
-  searchProfiles: (query: string, cursor: string, signal: AbortSignal) =>
-    request<SearchProfilesResponse>("GET", `/profiles/search?${searchQuery(query, cursor)}`, { cache: "no-store", signal }),
-  searchCommunities: (query: string, cursor: string, signal: AbortSignal) =>
-    request<SearchCommunitiesResponse>("GET", `/communities/search?${searchQuery(query, cursor)}`, { cache: "no-store", signal }),
+  searchProfiles: (query: string, cursor: string, signal: AbortSignal, limit?: number) =>
+    request<SearchProfilesResponse>("GET", `/profiles/search?${searchQuery(query, cursor, limit)}`, { cache: "no-store", signal }),
+  searchCommunities: (query: string, cursor: string, signal: AbortSignal, limit?: number) =>
+    request<SearchCommunitiesResponse>("GET", `/communities/search?${searchQuery(query, cursor, limit)}`, { cache: "no-store", signal }),
   communities: (offset: number, limit: number) =>
     request<CommunitiesResponse>("GET", `/communities?offset=${offset}&limit=${limit}`),
+  popularCommunities: (offset: number, limit: number) =>
+    request<CommunitiesResponse>("GET", `/communities/popular?offset=${offset}&limit=${limit}`),
+  popularProfiles: (offset: number, limit: number) =>
+    request<{ profiles: ShortProfile[]; offset: number; limit: number; has_more: boolean }>(
+      "GET", `/profiles/popular?offset=${offset}&limit=${limit}`,
+    ),
   communitySubscriptions: (offset: number, limit: number) =>
     request<CommunitiesResponse>("GET", `/communities/subscriptions?offset=${offset}&limit=${limit}`, { cache: "no-store" }),
   community: (uid: string) =>
@@ -394,13 +416,40 @@ export const api = {
     body.set("avatar", file);
     return request<Avatar>("POST", `/communities/${encodeURIComponent(uid)}/avatar`, { body });
   },
-  assignCommunityAdmin: (uid: string, profileUid: string) =>
-    request<unknown>("POST", `/communities/${encodeURIComponent(uid)}/admins`, { body: { profile_uid: profileUid } }),
+  communityMembers: (uid: string, q: string, offset: number) => {
+    const params = new URLSearchParams({ q, offset: String(offset), limit: "20" });
+    return request<{ members: CommunityMember[]; has_more: boolean }>(
+      "GET", `/communities/${encodeURIComponent(uid)}/members?${params}`, { cache: "no-store" },
+    );
+  },
+  setCommunityAdmin: (uid: string, profileUid: string, grant: boolean) =>
+    request<unknown>(grant ? "POST" : "DELETE", `/communities/${encodeURIComponent(uid)}/admins`, {
+      body: { profile_uid: profileUid },
+    }),
   communityPosts: (uid: string, cursor: string, limit: number) => {
     const params = postPageQuery(cursor, limit);
     params.set("community_uid", uid);
     return request<FeedResponse>("GET", `/community-posts/list?${params}`);
   },
+  suggestCommunityPost: (communityUid: string, text: string) =>
+    request<Post>("POST", "/community-posts/suggestions", {
+      body: { community_uid: communityUid, post_text: text },
+    }),
+  communitySuggestions: (uid: string, cursor: string, limit: number) => {
+    const params = postPageQuery(cursor, limit);
+    params.set("community_uid", uid);
+    return request<FeedResponse>("GET", `/community-posts/suggestions?${params}`, { cache: "no-store" });
+  },
+  approveCommunitySuggestion: (communityUid: string, postUid: string) => {
+    const params = new URLSearchParams({ community_uid: communityUid, post_uid: postUid });
+    return request<Post>("PATCH", `/community-posts/suggestions/approve?${params}`);
+  },
+  rejectCommunitySuggestion: (communityUid: string, postUid: string) => {
+    const params = new URLSearchParams({ community_uid: communityUid, post_uid: postUid });
+    return request<unknown>("DELETE", `/community-posts/suggestions/reject?${params}`);
+  },
+  repost: (postUid: string) =>
+    request<RepostResponse>("POST", "/posts/repost", { body: { repost_from: postUid } }),
   saveCommunityPost: (communityUid: string, text: string, postUid?: string) =>
     request<Post>(postUid ? "PATCH" : "POST", postUid ? "/community-posts/update" : "/community-posts/create", {
       body: { community_uid: communityUid, post_uid: postUid, post_text: text },
@@ -460,7 +509,9 @@ export const api = {
       `/posts/user?${postPageQuery(cursor, limit, profileUid)}`,
     ),
   postsRuntime: (signal: AbortSignal) =>
-    request<{ max_text_length: number; likes_enabled: boolean }>("GET", "/posts/runtime", { cache: "no-store", signal }),
+    request<{ max_text_length: number; likes_enabled: boolean } & Record<string, unknown>>(
+      "GET", "/posts/runtime", { cache: "no-store", signal },
+    ),
   createPost: (text: string) =>
     request<Post>("POST", "/posts/create", { body: { post_text: text } }),
   updatePost: (postUid: string, text: string) =>

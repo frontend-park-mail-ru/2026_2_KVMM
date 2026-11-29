@@ -4,8 +4,11 @@ import type { ApiResult, Chat, ChatParticipant, ShortProfile } from "./api";
 import { nextCursor } from "@nexly/utils";
 import { people } from "./people";
 import { displayName } from "./profileName";
+import { user } from "./user";
 
 const MAX_PAGES = 10;
+let cachedChats: { owner: string; expires: number; chats: Chat[] } | undefined;
+user.onChange(() => { cachedChats = undefined; });
 
 /**
  * Участник чата в виде короткого профиля, как в списках друзей: аватарка — строкой, а не списком.
@@ -76,6 +79,7 @@ export function chatActivity(chat: Chat): number {
  * @returns Чаты, свежие сначала, или ошибка первой неудачной страницы.
  */
 export async function loadAllChats(): Promise<ApiResult<Chat[]>> {
+  const owner = user.profile?.uid;
   const chats = new Map<string, Chat>();
   const seen = new Set<string>();
   let cursor = "";
@@ -98,7 +102,22 @@ export async function loadAllChats(): Promise<ApiResult<Chat[]>> {
   const list = [...chats.values()].sort(
     (a, b) => chatActivity(b) - chatActivity(a),
   );
+  if (owner && owner === user.profile?.uid) {
+    cachedChats = { owner, expires: Date.now() + 30_000, chats: list };
+  }
   return { status: 200, data: list };
+}
+
+/**
+ * Возвращает недавно загруженный список, если в нём есть открываемый чат.
+ * @param uid UUID открываемого чата.
+ * @returns Список чатов или undefined.
+ */
+export function recentChats(uid: string): Chat[] | undefined {
+  if (cachedChats && cachedChats.owner === user.profile?.uid && cachedChats.expires > Date.now() &&
+      cachedChats.chats.some((chat) => chat.uid === uid)) {
+    return [...cachedChats.chats];
+  }
 }
 
 /**

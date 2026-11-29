@@ -34,7 +34,8 @@ export interface PostListConfig {
   fill?: boolean;
   watchNew?: boolean;
   onEdit?: (post: PostData) => void;
-  canEditAll?: boolean;
+  canEdit?: (post: PostData) => boolean;
+  showNewReposts?: boolean;
   onUnauthorized: () => void;
 }
 
@@ -51,6 +52,8 @@ export class PostList {
   #status!: HTMLElement;
   #newButton!: HTMLButtonElement;
   #posts = new Map<string, Post>();
+  #parents = new Map<string, PostData>();
+  #authorAvatar?: { url: string; communityUid?: string };
   #fresh: PostData[] = [];
   #isFreshComplete = true;
   #isChecking = false;
@@ -138,7 +141,25 @@ export class PostList {
    * @param post Пост из ответа бэка.
    */
   replace(post: PostData): void {
-    this.#posts.get(post.uid)?.update(post);
+    this.#posts.get(post.uid)?.update(this.#withAuthorAvatar(post));
+  }
+
+  /**
+   * Обновляет фото во всех постах страницы одного автора.
+   * @param url Путь к фотографии.
+   * @param communityUid UUID сообщества для списка с разными авторами.
+   */
+  setAuthorAvatar(url: string, communityUid?: string): void {
+    this.#authorAvatar = { url, communityUid };
+    this.#posts.forEach((post) => post.setAuthorAvatar(url, communityUid));
+  }
+
+  #withAuthorAvatar(post: PostData): PostData {
+    const avatar = this.#authorAvatar;
+    return !avatar || (avatar.communityUid && avatar.communityUid !== post.author_community_uid) ? post : {
+      ...post,
+      author: { ...post.author, avatar_urls: avatar.url },
+    };
   }
 
   /**
@@ -176,6 +197,7 @@ export class PostList {
     if (this.#isDestroyed || status !== 200 || !Array.isArray(data?.posts)) {
       return;
     }
+    data.parents?.forEach((parent) => this.#parents.set(parent.uid, parent));
     const firstKnown = data.posts.findIndex((post) => this.#posts.has(post.uid));
     const newest = this.#newestTimestamp;
     // Порядок первой страницы точнее времени, если в ней есть знакомый пост.
@@ -221,9 +243,14 @@ export class PostList {
    * @returns Компонент поста, ещё не отрисованный.
    */
   #createPost(post: PostData): Post {
-    const item = new Post(this.#list, post, {
+    const item = new Post(this.#list, this.#withAuthorAvatar(post), {
       onEdit: this.#config.onEdit,
-      canEditAll: this.#config.canEditAll,
+      canEdit: this.#config.canEdit,
+      repostSource: (uid) => this.#parents.get(uid),
+      onRepost: this.#config.showNewReposts ? ({ post: repost, parents }) => {
+        parents?.forEach((parent) => this.#parents.set(parent.uid, parent));
+        this.prepend(repost);
+      } : undefined,
       onUnauthorized: this.#config.onUnauthorized,
     });
     this.#posts.set(post.uid, item);
@@ -297,6 +324,7 @@ export class PostList {
       return;
     }
 
+    data.parents?.forEach((parent) => this.#parents.set(parent.uid, parent));
     for (const post of data.posts) {
       if (!this.#posts.has(post.uid)) {
         this.#createPost(post).render("beforeend");
