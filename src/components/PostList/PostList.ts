@@ -51,6 +51,7 @@ export class PostList {
   #status!: HTMLElement;
   #newButton!: HTMLButtonElement;
   #posts = new Map<string, Post>();
+  #authorAvatar?: string;
   #fresh: PostData[] = [];
   #isFreshComplete = true;
   #isChecking = false;
@@ -138,7 +139,23 @@ export class PostList {
    * @param post Пост из ответа бэка.
    */
   replace(post: PostData): void {
-    this.#posts.get(post.uid)?.update(post);
+    this.#posts.get(post.uid)?.update(this.#withAuthorAvatar(post));
+  }
+
+  /**
+   * Обновляет фото во всех постах страницы одного автора.
+   * @param url Путь к фотографии.
+   */
+  setAuthorAvatar(url: string): void {
+    this.#authorAvatar = url;
+    this.#posts.forEach((post) => post.setAuthorAvatar(url));
+  }
+
+  #withAuthorAvatar(post: PostData): PostData {
+    return this.#authorAvatar === undefined ? post : {
+      ...post,
+      author: { ...post.author, avatar_urls: this.#authorAvatar },
+    };
   }
 
   /**
@@ -221,7 +238,7 @@ export class PostList {
    * @returns Компонент поста, ещё не отрисованный.
    */
   #createPost(post: PostData): Post {
-    const item = new Post(this.#list, post, {
+    const item = new Post(this.#list, this.#withAuthorAvatar(post), {
       onEdit: this.#config.onEdit,
       canEditAll: this.#config.canEditAll,
       onUnauthorized: this.#config.onUnauthorized,

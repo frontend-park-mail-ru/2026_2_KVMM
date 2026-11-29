@@ -184,7 +184,7 @@ export class ChatsPage {
       this.#status.textContent = "";
       return;
     }
-    this.#status.textContent = MESSAGES.empty;
+    this.#status.textContent = MESSAGES.loading;
     const suggestionsStatus = await this.#suggestions.load();
     if (this.#isDestroyed) {
       return;
@@ -193,9 +193,7 @@ export class ChatsPage {
       this.#goToLogin();
       return;
     }
-    if (this.#suggestions.count === 0) {
-      this.#status.textContent = MESSAGES.alone;
-    }
+    this.#status.textContent = this.#chats.size ? "" : this.#suggestions.count ? MESSAGES.empty : MESSAGES.alone;
   }
 
   /**

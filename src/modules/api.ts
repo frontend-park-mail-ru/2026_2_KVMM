@@ -43,6 +43,7 @@ export interface Post {
   uid: string;
   post_text?: string;
   author_profile_uid?: string;
+  author_community_uid?: string;
   author: PostAuthor;
   created_at: string;
   comments_count: number;
@@ -120,6 +121,10 @@ export interface ShortProfile {
   surname?: string;
   patronymic?: string;
   avatar_urls?: string;
+}
+
+export interface CommunityMember extends ShortProfile {
+  role: "owner" | "admin" | "moderator" | "member";
 }
 
 /**
@@ -349,10 +354,14 @@ function postPageQuery(
  * Строит параметры поискового запроса.
  * @param query Текст поиска.
  * @param cursor Курсор из выдачи или пустая строка для первой страницы.
+ * @param limit Максимальное число результатов, если серверный размер страницы нужно изменить.
  * @returns Параметры запроса.
  */
-function searchQuery(query: string, cursor: string): URLSearchParams {
+function searchQuery(query: string, cursor: string, limit?: number): URLSearchParams {
   const params = new URLSearchParams({ q: query });
+  if (limit !== undefined) {
+    params.set("limit", String(limit));
+  }
   if (cursor) {
     params.set("cursor", cursor);
   }
@@ -371,10 +380,10 @@ export const api = {
   logout: () => request<null>("POST", "/auth/logout"),
   feed: (cursor: string, limit: number) =>
     request<FeedResponse>("GET", `/feed?${postPageQuery(cursor, limit)}`),
-  searchProfiles: (query: string, cursor: string, signal: AbortSignal) =>
-    request<SearchProfilesResponse>("GET", `/profiles/search?${searchQuery(query, cursor)}`, { cache: "no-store", signal }),
-  searchCommunities: (query: string, cursor: string, signal: AbortSignal) =>
-    request<SearchCommunitiesResponse>("GET", `/communities/search?${searchQuery(query, cursor)}`, { cache: "no-store", signal }),
+  searchProfiles: (query: string, cursor: string, signal: AbortSignal, limit?: number) =>
+    request<SearchProfilesResponse>("GET", `/profiles/search?${searchQuery(query, cursor, limit)}`, { cache: "no-store", signal }),
+  searchCommunities: (query: string, cursor: string, signal: AbortSignal, limit?: number) =>
+    request<SearchCommunitiesResponse>("GET", `/communities/search?${searchQuery(query, cursor, limit)}`, { cache: "no-store", signal }),
   communities: (offset: number, limit: number) =>
     request<CommunitiesResponse>("GET", `/communities?offset=${offset}&limit=${limit}`),
   communitySubscriptions: (offset: number, limit: number) =>
@@ -394,8 +403,16 @@ export const api = {
     body.set("avatar", file);
     return request<Avatar>("POST", `/communities/${encodeURIComponent(uid)}/avatar`, { body });
   },
-  assignCommunityAdmin: (uid: string, profileUid: string) =>
-    request<unknown>("POST", `/communities/${encodeURIComponent(uid)}/admins`, { body: { profile_uid: profileUid } }),
+  communityMembers: (uid: string, q: string, offset: number) => {
+    const params = new URLSearchParams({ q, offset: String(offset), limit: "20" });
+    return request<{ members: CommunityMember[]; has_more: boolean }>(
+      "GET", `/communities/${encodeURIComponent(uid)}/members?${params}`, { cache: "no-store" },
+    );
+  },
+  setCommunityAdmin: (uid: string, profileUid: string, grant: boolean) =>
+    request<unknown>(grant ? "POST" : "DELETE", `/communities/${encodeURIComponent(uid)}/admins`, {
+      body: { profile_uid: profileUid },
+    }),
   communityPosts: (uid: string, cursor: string, limit: number) => {
     const params = postPageQuery(cursor, limit);
     params.set("community_uid", uid);
@@ -460,7 +477,9 @@ export const api = {
       `/posts/user?${postPageQuery(cursor, limit, profileUid)}`,
     ),
   postsRuntime: (signal: AbortSignal) =>
-    request<{ max_text_length: number; likes_enabled: boolean }>("GET", "/posts/runtime", { cache: "no-store", signal }),
+    request<{ max_text_length: number; likes_enabled: boolean } & Record<string, unknown>>(
+      "GET", "/posts/runtime", { cache: "no-store", signal },
+    ),
   createPost: (text: string) =>
     request<Post>("POST", "/posts/create", { body: { post_text: text } }),
   updatePost: (postUid: string, text: string) =>

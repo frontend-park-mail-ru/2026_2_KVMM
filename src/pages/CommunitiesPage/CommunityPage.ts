@@ -7,7 +7,9 @@ import { confirmDialog } from "../../components/Dialog/Dialog";
 import { api } from "../../modules/api";
 import type { CommunityDetails, Post } from "../../modules/api";
 import { serverErrorMessage } from "../../modules/errors";
+import { postRuntime } from "../../modules/postRuntime";
 import { communityAvatar, communityPath, returnToLogin } from "./communityView";
+import { bindCommunityMembers } from "./communityMembers";
 
 const formatCount = new Intl.NumberFormat("ru-RU");
 
@@ -27,30 +29,19 @@ function communityTemplate(community: CommunityDetails): string {
       ${subscribed ? "Отписаться" : "Подписаться"}
     </button>
   `;
-  const admins = community.can_delete ? `
-    <details class="community__admins">
-      <summary>Назначить администратора</summary>
-      <form>
-        <label>UUID подписчика<input type="text" name="profile_uid" required
-          pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" autocomplete="off"></label>
-        <button class="button button_outline" type="submit">Назначить</button>
-        <p role="status"></p>
-      </form>
-    </details>
-  ` : "";
   return `
     <section class="community__card">
       ${communityAvatar(community)}
       <div class="community__info">
         <h1 class="community__name">${escapeHtml(name)}</h1>
-        <p class="community__meta" data-community-count>Подписчики ${formatCount.format(count)}</p>
-        <p class="community__meta" data-community-membership>${subscribed ? "Вы подписаны" : "Вы не подписаны"}</p>
+        <p class="community__meta">Подписчики ${formatCount.format(count)}</p>
+        <p class="community__meta">${subscribed ? "Вы подписаны" : "Вы не подписаны"}</p>
         <div class="community__actions">${subscription}${edit}${remove}</div>
       </div>
     </section>
     ${description}
     <p class="community__action-error" role="alert"></p>
-    ${admins}
+    ${subscribed ? '<details class="community__members"><summary>Участники</summary></details>' : ""}
   `;
 }
 
@@ -121,15 +112,13 @@ export class CommunityPage {
       deleteButton.addEventListener("click", () => void this.#delete(data, deleteButton, error));
     }
     const subscription = main.querySelector<HTMLButtonElement>('[data-action="subscription"]');
-    subscription?.addEventListener("click", () => void this.#subscribe(main, data, subscription, error));
-    const adminForm = main.querySelector<HTMLFormElement>(".community__admins form");
-    adminForm?.addEventListener("submit", (event) => {
-      event.preventDefault();
-      void this.#assignAdmin(adminForm);
-    });
+    subscription?.addEventListener("click", () => void this.#subscribe(data, subscription, error));
+    const members = main.querySelector<HTMLDetailsElement>(".community__members");
+    if (members) {
+      bindCommunityMembers(members, data, () => returnToLogin(this.#router));
+    }
     if (data.can_edit) {
       this.#editor = new PostEditor(main, {
-        maxTextLength: 2048,
         onSubmit: (text, post) => void this.#savePost(text, post),
         onDelete: (post) => void this.#deletePost(post),
       });
@@ -147,10 +136,11 @@ export class CommunityPage {
       },
       onUnauthorized: () => returnToLogin(this.#router),
     });
+    this.#posts.setAuthorAvatar(data.avatar_url ?? "");
     this.#posts.render();
   }
 
-  async #subscribe(main: HTMLElement, community: CommunityDetails, button: HTMLButtonElement, error: HTMLElement): Promise<void> {
+  async #subscribe(community: CommunityDetails, button: HTMLButtonElement, error: HTMLElement): Promise<void> {
     const subscribe = !community.is_subscribed;
     button.disabled = true;
     error.textContent = "";
@@ -167,45 +157,7 @@ export class CommunityPage {
       error.textContent = serverErrorMessage(response, "Не удалось изменить подписку.");
       return;
     }
-    if (!subscribe && community.can_edit) {
-      this.#router.navigate(communityPath(community.uid), true);
-      return;
-    }
-    community.is_subscribed = subscribe;
-    community.subscribers_count = Math.max(0, community.subscribers_count + (subscribe ? 1 : -1));
-    button.textContent = subscribe ? "Отписаться" : "Подписаться";
-    const count = main.querySelector("[data-community-count]") as HTMLElement;
-    const membership = main.querySelector("[data-community-membership]") as HTMLElement;
-    count.textContent = `Подписчики ${formatCount.format(community.subscribers_count)}`;
-    membership.textContent = subscribe ? "Вы подписаны" : "Вы не подписаны";
-  }
-
-  async #assignAdmin(form: HTMLFormElement): Promise<void> {
-    const input = form.elements.namedItem("profile_uid") as HTMLInputElement;
-    const button = form.querySelector("button") as HTMLButtonElement;
-    const status = form.querySelector("p") as HTMLElement;
-    if (button.disabled) {
-      return;
-    }
-    button.disabled = true;
-    status.textContent = "Назначаем администратора…";
-    const response = await api.assignCommunityAdmin(this.#uid, input.value.trim());
-    if (this.#destroyed) {
-      return;
-    }
-    button.disabled = false;
-    if (response.status === 401) {
-      returnToLogin(this.#router);
-      return;
-    }
-    if (response.status === 204) {
-      status.textContent = "Администратор назначен.";
-      form.reset();
-      return;
-    }
-    status.textContent = response.status === 404 || response.data?.code === "forbidden"
-      ? "Нужен UUID пользователя, подписанного на сообщество."
-      : serverErrorMessage(response, "Не удалось назначить администратора.");
+    this.#router.navigate(communityPath(community.uid), true);
   }
 
   async #savePost(text: string, post: Post | null): Promise<void> {
@@ -214,8 +166,17 @@ export class CommunityPage {
     if (this.#destroyed) {
       return;
     }
+    const exceededLimit = response.status === 400 && response.data?.code === "post_text_too_long";
+    if (exceededLimit) {
+      await postRuntime.refresh();
+      if (this.#destroyed) {
+        return;
+      }
+    }
     this.#editor?.setBusy(false);
-    if (response.status === 401) {
+    if (exceededLimit) {
+      this.#editor?.showLimitError();
+    } else if (response.status === 401) {
       returnToLogin(this.#router);
     } else if (response.status !== (post ? 200 : 201) || !response.data?.uid) {
       this.#editor?.setError(serverErrorMessage(response, "Не удалось сохранить публикацию."));

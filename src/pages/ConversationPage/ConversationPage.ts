@@ -10,6 +10,7 @@ import {
   chatPartner,
   loadAllChats,
   partnerView,
+  recentChats,
 } from "../../modules/chats";
 import { avatarTemplate } from "../../modules/avatar";
 import { escapeHtml, formatDate, nextCursor } from "@nexly/utils";
@@ -224,7 +225,14 @@ export class ConversationPage {
 
     this.#unsubscribe = chatSocket.onEvent((event) => this.#onEvent(event));
     chatSocket.refresh([this.#chatUid]);
-    this.#loadChats();
+    const chats = recentChats(this.#chatUid);
+    if (chats) {
+      this.#chats = chats;
+      this.#renderRail();
+      this.#renderHeader();
+    } else {
+      void this.#loadChats();
+    }
     this.#loadOlder();
   }
 
@@ -294,7 +302,11 @@ export class ConversationPage {
         ? "/profile"
         : `/profile/${encodeURIComponent(partner.uid)}`;
     this.#header.innerHTML = `
-      <a class="conversation__back" href="/chats" data-link>К чатам</a>
+      <a class="conversation__back" href="/chats" data-link aria-label="Все чаты" title="Все чаты">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M19 12H5m7 7-7-7 7-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </a>
       <a class="conversation__person" href="${href}" data-link draggable="false">
         ${avatarTemplate("conversation", name, avatarPath)}
         <span class="conversation__name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>

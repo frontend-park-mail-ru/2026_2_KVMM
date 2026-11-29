@@ -70,14 +70,14 @@ function mediaTemplate(path: string): string {
 }
 
 /**
- * Адрес страницы автора: своя — /profile, чужая — /profile/uid. У постов сообществ ссылки нет.
+ * Адрес страницы сообщества или профиля автора.
  * @param post Пост.
  * @returns Путь или пустая строка.
  */
 function authorPath(post: PostData): string {
   const uid = post.author_profile_uid;
   if (!uid) {
-    return "";
+    return post.author_community_uid ? `/communities/${encodeURIComponent(post.author_community_uid)}` : "";
   }
   return uid === user.profile?.uid
     ? "/profile"
@@ -190,6 +190,14 @@ export class Post {
     const element = this.#element.nextElementSibling as HTMLElement;
     this.#element.remove();
     this.#bind(element);
+  }
+
+  /**
+   * Обновляет фото, сохраняя состояние публикации.
+   * @param url Путь к фотографии автора.
+   */
+  setAuthorAvatar(url: string): void {
+    this.update({ ...this.#post, author: { ...this.#post.author, avatar_urls: url } });
   }
 
   /**

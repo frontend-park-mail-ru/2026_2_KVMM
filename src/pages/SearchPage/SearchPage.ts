@@ -92,7 +92,24 @@ export class SearchPage {
         : "Сократите запрос до 128 символов.";
       return;
     }
+    void this.#markOtherTab(main);
     void this.#load();
+  }
+
+  async #markOtherTab(main: HTMLElement): Promise<void> {
+    const { query, tab } = this.#search;
+    const { signal } = this.#controller;
+    const other = tab === "people" ? "communities" : "people";
+    const response = await (other === "people" ? api.searchProfiles : api.searchCommunities)(query, "", signal, 1);
+    if (signal.aborted || response.status !== 200 || !response.data) {
+      return;
+    }
+    const { data } = response;
+    const results = "profiles" in data ? data.profiles : data.communities;
+    if (results?.length) {
+      const link = main.querySelector<HTMLAnchorElement>(".search-results__tabs a:not([aria-current])");
+      link?.append(" · Есть результаты");
+    }
   }
 
   /** Отменяет запрос при смене страницы или вкладки. */

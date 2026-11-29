@@ -206,7 +206,7 @@
     }
   }
 
-  &__admins {
+  &__members {
     padding: 16px 20px;
     border-radius: var(--radius-card);
     background: var(--color-surface);
@@ -216,34 +216,69 @@
       font: var(--font-title);
     }
 
-    form,
     label {
       display: grid;
-      gap: 8px;
-    }
-
-    form {
-      padding-top: 12px;
+      flex: 1 1 180px;
+      gap: 4px;
+      min-width: 0;
     }
 
     input {
       width: 100%;
+      min-height: 44px;
       padding: 8px 12px;
       border: 0;
       border-radius: var(--radius-field);
       background: var(--color-field);
     }
 
-    button {
-      justify-self: start;
+    .button {
+      width: auto;
+      min-height: 44px;
+      padding-inline: 12px;
+    }
+
+    .button[hidden] {
+      display: none;
     }
 
     p {
-      margin: 0;
+      margin: 4px 0 0;
+      color: var(--color-text-secondary);
+      font: var(--font-caption);
     }
 
     p:empty {
       display: none;
+    }
+  }
+
+  &__member-search,
+  &__member-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding-block: 8px;
+  }
+
+  &__member-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow-wrap: anywhere;
+
+    li {
+      align-items: center;
+    }
+
+    li + li {
+      border-top: 1px solid var(--color-field);
+    }
+
+    a:hover {
+      text-decoration: underline;
     }
   }
 }
@@ -301,6 +336,12 @@
     margin: 0;
     padding: 0;
     border: 0;
+
+    > div > label {
+      display: block;
+      margin-bottom: 6px;
+      font: var(--font-caption);
+    }
   }
 
   .input__control_textarea {

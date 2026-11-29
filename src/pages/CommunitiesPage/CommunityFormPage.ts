@@ -80,9 +80,9 @@ export class CommunityFormPage {
         <div class="community-create__preview">${communityAvatar(community)}</div>
         <form class="community-create__form" novalidate>
           <fieldset class="community-create__fields">
-            <div data-field="avatar"></div>
-            <div data-field="bio"></div>
-            <div data-field="name"></div>
+            <div><label for="community-avatar">Фото сообщества</label><div data-field="avatar"></div></div>
+            <div><label for="community-bio">Описание</label><div data-field="bio"></div></div>
+            <div><label for="community-name">Название</label><div data-field="name"></div></div>
             <label class="community-create__topic">
               Тематика
               <select disabled aria-describedby="community-topic-note"><option>Выберите тематику</option></select>
@@ -104,9 +104,14 @@ export class CommunityFormPage {
     const preview = main.querySelector(".community-create__preview") as HTMLElement;
     this.#photo = new FileField(form.querySelector('[data-field="avatar"]') as HTMLElement, {
       name: "avatar",
-      hint: "Фото сообщества: PNG или JPEG до 5 МБ",
-      accept: "image/png,image/jpeg",
-      validate: validateAvatarFile,
+      hint: "PNG, JPEG, WebP или GIF до 5 МБ",
+      accept: "image/png,image/jpeg,image/webp,image/gif,.png,.jpg,.jpeg,.webp,.gif",
+      validate: (file) => {
+        if (file && (/^image\/(webp|gif)$/.test(file.type) || (!file.type && /\.(png|jpe?g|webp|gif)$/i.test(file.name)))) {
+          return file.size <= 5 * 1024 * 1024 ? "" : "Фото должно быть не больше 5 МБ.";
+        }
+        return validateAvatarFile(file) ? "Выберите фото до 5 МБ в формате PNG, JPEG, WebP или GIF." : "";
+      },
       onChange: (file) => {
         this.#releasePreview();
         if (!file) {
@@ -122,11 +127,12 @@ export class CommunityFormPage {
       },
     });
     this.#photo.render();
+    form.querySelector('[name="avatar"]')?.setAttribute("id", "community-avatar");
     this.#bio = new Input(form.querySelector('[data-field="bio"]') as HTMLElement, {
       name: "bio",
       type: "textarea",
       placeholder: "Введите описание",
-      attributes: { "aria-label": "Описание сообщества" },
+      attributes: { id: "community-bio" },
       validate: (value) => [...value.trim()].length > 256 ? "Описание должно быть не длиннее 256 символов." : "",
     });
     this.#name = new Input(form.querySelector('[data-field="name"]') as HTMLElement, {
@@ -134,7 +140,7 @@ export class CommunityFormPage {
       type: "text",
       placeholder: "Введите название",
       autocomplete: "off",
-      attributes: { "aria-label": "Название сообщества", required: "required" },
+      attributes: { id: "community-name", required: "required" },
       validate: (value) => {
         const length = [...value.trim()].length;
         if (length === 0) {
