@@ -74,6 +74,9 @@ const ABOUT_FIELDS = [
   "patronymic",
   "gender",
   "birthday",
+  "city",
+  "education",
+  "workplace",
 ];
 
 const PHONE_TAKEN = "Этот номер уже используется";
@@ -259,7 +262,7 @@ function stepTemplate(step: Step, path: string, mode: SignupMode): string {
       ${logoTemplate("auth-card__logo")}
       ${formTemplate(
         step,
-        `<p class="auth-card__title">${step.title}</p>${modes}${fieldsTemplate(step)}<p class="auth-card__server-error" role="alert"></p>`,
+        `<h1 class="auth-card__title">${step.title}</h1>${modes}${fieldsTemplate(step)}<p class="auth-card__server-error" role="alert"></p>`,
       )}
       ${step.slogan ? `<p class="auth-card__slogan">${SLOGAN}</p>` : ""}
       ${navTemplate(path)}
@@ -277,7 +280,7 @@ function photoStepTemplate(step: Step, path: string): string {
   return authLayoutTemplate(`
     <section class="auth-card ${step.card} auth-card_stepped">
       ${logoTemplate("auth-card__logo", "small")}
-      <p class="auth-card__title auth-card__title_compact">${step.title}</p>
+      <h1 class="auth-card__title auth-card__title_compact">${step.title}</h1>
       <img class="auth-card__avatar" draggable="false" src="${avatarPlaceholder}" width="320" height="185" alt="">
       ${formTemplate(
         step,

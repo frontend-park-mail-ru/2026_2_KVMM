@@ -1,4 +1,25 @@
 .communities {
+  &__row:has(&__subscribe) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    .communities__link {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .communities__open {
+      display: none;
+    }
+  }
+
+  &__subscribe {
+    flex: 0 0 auto;
+    width: auto;
+    padding-inline: 12px;
+  }
+
   &__create {
     align-self: center;
     width: min(100%, 260px);
@@ -184,6 +205,47 @@
       display: none;
     }
   }
+
+  &__admins {
+    padding: 16px 20px;
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+
+    summary {
+      cursor: pointer;
+      font: var(--font-title);
+    }
+
+    form,
+    label {
+      display: grid;
+      gap: 8px;
+    }
+
+    form {
+      padding-top: 12px;
+    }
+
+    input {
+      width: 100%;
+      padding: 8px 12px;
+      border: 0;
+      border-radius: var(--radius-field);
+      background: var(--color-field);
+    }
+
+    button {
+      justify-self: start;
+    }
+
+    p {
+      margin: 0;
+    }
+
+    p:empty {
+      display: none;
+    }
+  }
 }
 
 .community-create {
@@ -203,6 +265,33 @@
   &__form {
     width: 100%;
     max-width: 812px;
+  }
+
+  &__photo {
+    display: block;
+    width: var(--community-avatar-size);
+    height: var(--community-avatar-size);
+    border-radius: var(--radius-round);
+    object-fit: cover;
+  }
+
+  &__topic {
+    display: grid;
+    gap: 4px;
+    font: var(--font-caption);
+
+    select {
+      width: 100%;
+      height: var(--control-height);
+      padding-inline: 12px;
+      border: 0;
+      border-radius: var(--radius-field);
+      background: var(--color-field);
+    }
+
+    span {
+      color: var(--color-text-secondary);
+    }
   }
 
   &__fields {

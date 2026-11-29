@@ -128,6 +128,7 @@ sw.addEventListener("fetch", (event) => {
     url.pathname === "/api/posts/runtime" ||
     url.pathname === "/api/profiles/search" ||
     url.pathname === "/api/communities/search" ||
+    (url.pathname === "/api/profile/avatars" && request.cache === "no-store") ||
     (url.pathname.startsWith("/api/communities/") && request.cache === "no-store") ||
     (url.pathname === "/api/auth/me" && request.cache === "no-store")
   ) {

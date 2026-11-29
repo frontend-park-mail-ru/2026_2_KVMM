@@ -110,5 +110,25 @@ export function fieldConfigs(
       attributes: { maxlength: MAX_LENGTH.bio },
       validate: validateBio,
     },
+    city: {
+      type: "text",
+      placeholder: "Город",
+      autocomplete: "address-level2",
+      attributes: { "aria-label": "Город" },
+      validate: (value) => [...value.trim()].length > 128 ? "До 128 символов." : "",
+    },
+    education: {
+      type: "text",
+      placeholder: "Образование",
+      attributes: { "aria-label": "Образование" },
+      validate: (value) => [...value.trim()].length > 256 ? "До 256 символов." : "",
+    },
+    workplace: {
+      type: "text",
+      placeholder: "Место работы",
+      autocomplete: "organization",
+      attributes: { "aria-label": "Место работы" },
+      validate: (value) => [...value.trim()].length > 256 ? "До 256 символов." : "",
+    },
   };
 }

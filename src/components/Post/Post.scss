@@ -178,6 +178,11 @@
     background: var(--color-field);
     color: var(--color-text);
     font: var(--font-caption);
+
+    &:disabled {
+      cursor: not-allowed;
+      opacity: 0.65;
+    }
   }
 
   &__action-icon {

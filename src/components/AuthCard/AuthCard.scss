@@ -45,6 +45,7 @@
     padding-bottom: 21px;
     font: var(--font-title);
     text-align: center;
+    overflow-wrap: anywhere;
     user-select: none;
 
     &_compact {

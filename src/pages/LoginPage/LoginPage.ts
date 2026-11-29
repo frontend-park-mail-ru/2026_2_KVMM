@@ -83,7 +83,7 @@ function template(mode: LoginMode): string {
       ${logoTemplate("auth-card__logo")}
       <form class="auth-card__form" novalidate>
         <div class="auth-card__group">
-          <p class="auth-card__title">С возвращением</p>
+          <h1 class="auth-card__title">С возвращением</h1>
           ${modeSwitchTemplate("Войти по", MODES, mode, "auth-card__mode")}
           <div class="auth-card__fields"></div>
           <p class="auth-card__server-error" role="alert"></p>

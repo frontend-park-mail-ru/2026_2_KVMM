@@ -1,0 +1,78 @@
+.settings {
+  display: grid;
+  gap: 12px;
+
+  h1,
+  h2,
+  p {
+    margin: 0;
+  }
+
+  h1 {
+    padding: 0 4px;
+    font: var(--font-body-strong);
+  }
+
+  h2 {
+    font-size: clamp(20px, 2.4vw, 32px);
+    line-height: 1.2;
+  }
+
+  &__card {
+    display: grid;
+    gap: 12px;
+    padding: 20px;
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+  }
+
+  &__note {
+    color: var(--color-text-secondary);
+  }
+
+  &__fields {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+
+    label {
+      display: grid;
+      gap: 6px;
+    }
+
+    input,
+    select {
+      min-width: 0;
+      padding: 8px 12px;
+      border: 0;
+      border-radius: var(--radius-field);
+      background: var(--color-field);
+    }
+
+    button {
+      justify-self: start;
+    }
+  }
+
+  &__legend {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  &__fields &__privacy-row {
+    grid-template-columns: minmax(0, 1fr) minmax(108px, 170px);
+    align-items: center;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}

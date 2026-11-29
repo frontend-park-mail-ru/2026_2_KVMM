@@ -2,9 +2,10 @@ import { escapeHtml } from "@nexly/utils";
 import type { RouteParams, Router } from "@nexly/router";
 import { AppLayout } from "../../components/AppLayout/AppLayout";
 import { PostList } from "../../components/PostList/PostList";
+import { PostEditor } from "../../components/PostEditor/PostEditor";
 import { confirmDialog } from "../../components/Dialog/Dialog";
 import { api } from "../../modules/api";
-import type { CommunityDetails } from "../../modules/api";
+import type { CommunityDetails, Post } from "../../modules/api";
 import { serverErrorMessage } from "../../modules/errors";
 import { communityAvatar, communityPath, returnToLogin } from "./communityView";
 
@@ -21,18 +22,35 @@ function communityTemplate(community: CommunityDetails): string {
   const remove = community.can_delete === true
     ? '<button class="button button_danger" type="button" data-action="delete-community">Удалить</button>'
     : "";
+  const subscription = community.can_delete ? "" : `
+    <button class="button button_pill" type="button" data-action="subscription">
+      ${subscribed ? "Отписаться" : "Подписаться"}
+    </button>
+  `;
+  const admins = community.can_delete ? `
+    <details class="community__admins">
+      <summary>Назначить администратора</summary>
+      <form>
+        <label>UUID подписчика<input type="text" name="profile_uid" required
+          pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" autocomplete="off"></label>
+        <button class="button button_outline" type="submit">Назначить</button>
+        <p role="status"></p>
+      </form>
+    </details>
+  ` : "";
   return `
     <section class="community__card">
       ${communityAvatar(community)}
       <div class="community__info">
         <h1 class="community__name">${escapeHtml(name)}</h1>
-        <p class="community__meta">Подписчики ${formatCount.format(count)}</p>
-        <p class="community__meta">${subscribed ? "Вы подписаны" : "Вы не подписаны"}</p>
-        ${edit || remove ? `<div class="community__actions">${edit}${remove}</div>` : ""}
+        <p class="community__meta" data-community-count>Подписчики ${formatCount.format(count)}</p>
+        <p class="community__meta" data-community-membership>${subscribed ? "Вы подписаны" : "Вы не подписаны"}</p>
+        <div class="community__actions">${subscription}${edit}${remove}</div>
       </div>
     </section>
     ${description}
-    ${remove ? '<p class="community__action-error" role="alert"></p>' : ""}
+    <p class="community__action-error" role="alert"></p>
+    ${admins}
   `;
 }
 
@@ -42,6 +60,7 @@ export class CommunityPage {
   #router: Router;
   #uid: string;
   #posts?: PostList;
+  #editor?: PostEditor;
   #destroyed = false;
   #deleting = false;
 
@@ -66,6 +85,7 @@ export class CommunityPage {
   destroy(): void {
     this.#destroyed = true;
     this.#posts?.destroy();
+    this.#editor?.destroy();
   }
 
   async #load(main: HTMLElement): Promise<void> {
@@ -96,12 +116,29 @@ export class CommunityPage {
 
     main.innerHTML = communityTemplate(data);
     const deleteButton = main.querySelector<HTMLButtonElement>('[data-action="delete-community"]');
-    const error = main.querySelector<HTMLElement>(".community__action-error");
-    if (deleteButton && error) {
+    const error = main.querySelector<HTMLElement>(".community__action-error") as HTMLElement;
+    if (deleteButton) {
       deleteButton.addEventListener("click", () => void this.#delete(data, deleteButton, error));
+    }
+    const subscription = main.querySelector<HTMLButtonElement>('[data-action="subscription"]');
+    subscription?.addEventListener("click", () => void this.#subscribe(main, data, subscription, error));
+    const adminForm = main.querySelector<HTMLFormElement>(".community__admins form");
+    adminForm?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void this.#assignAdmin(adminForm);
+    });
+    if (data.can_edit) {
+      this.#editor = new PostEditor(main, {
+        maxTextLength: 2048,
+        onSubmit: (text, post) => void this.#savePost(text, post),
+        onDelete: (post) => void this.#deletePost(post),
+      });
+      this.#editor.render();
     }
     this.#posts = new PostList(main, {
       load: (cursor, limit) => api.communityPosts(data.uid, cursor, limit),
+      canEditAll: data.can_edit,
+      onEdit: data.can_edit ? (post) => this.#editor?.edit(post) : undefined,
       messages: {
         loading: "Загружаем публикации",
         empty: "В сообществе пока нет публикаций",
@@ -113,6 +150,113 @@ export class CommunityPage {
     this.#posts.render();
   }
 
+  async #subscribe(main: HTMLElement, community: CommunityDetails, button: HTMLButtonElement, error: HTMLElement): Promise<void> {
+    const subscribe = !community.is_subscribed;
+    button.disabled = true;
+    error.textContent = "";
+    const response = await api.setCommunitySubscription(community.uid, subscribe);
+    if (this.#destroyed) {
+      return;
+    }
+    button.disabled = false;
+    if (response.status === 401) {
+      returnToLogin(this.#router);
+      return;
+    }
+    if (response.status !== 204) {
+      error.textContent = serverErrorMessage(response, "Не удалось изменить подписку.");
+      return;
+    }
+    if (!subscribe && community.can_edit) {
+      this.#router.navigate(communityPath(community.uid), true);
+      return;
+    }
+    community.is_subscribed = subscribe;
+    community.subscribers_count = Math.max(0, community.subscribers_count + (subscribe ? 1 : -1));
+    button.textContent = subscribe ? "Отписаться" : "Подписаться";
+    const count = main.querySelector("[data-community-count]") as HTMLElement;
+    const membership = main.querySelector("[data-community-membership]") as HTMLElement;
+    count.textContent = `Подписчики ${formatCount.format(community.subscribers_count)}`;
+    membership.textContent = subscribe ? "Вы подписаны" : "Вы не подписаны";
+  }
+
+  async #assignAdmin(form: HTMLFormElement): Promise<void> {
+    const input = form.elements.namedItem("profile_uid") as HTMLInputElement;
+    const button = form.querySelector("button") as HTMLButtonElement;
+    const status = form.querySelector("p") as HTMLElement;
+    if (button.disabled) {
+      return;
+    }
+    button.disabled = true;
+    status.textContent = "Назначаем администратора…";
+    const response = await api.assignCommunityAdmin(this.#uid, input.value.trim());
+    if (this.#destroyed) {
+      return;
+    }
+    button.disabled = false;
+    if (response.status === 401) {
+      returnToLogin(this.#router);
+      return;
+    }
+    if (response.status === 204) {
+      status.textContent = "Администратор назначен.";
+      form.reset();
+      return;
+    }
+    status.textContent = response.status === 404 || response.data?.code === "forbidden"
+      ? "Нужен UUID пользователя, подписанного на сообщество."
+      : serverErrorMessage(response, "Не удалось назначить администратора.");
+  }
+
+  async #savePost(text: string, post: Post | null): Promise<void> {
+    this.#editor?.setBusy(true);
+    const response = await api.saveCommunityPost(this.#uid, text, post?.uid);
+    if (this.#destroyed) {
+      return;
+    }
+    this.#editor?.setBusy(false);
+    if (response.status === 401) {
+      returnToLogin(this.#router);
+    } else if (response.status !== (post ? 200 : 201) || !response.data?.uid) {
+      this.#editor?.setError(serverErrorMessage(response, "Не удалось сохранить публикацию."));
+    } else {
+      if (post) {
+        this.#posts?.replace(response.data);
+      } else {
+        this.#posts?.prepend(response.data);
+      }
+      this.#editor?.close();
+    }
+  }
+
+  async #deletePost(post: Post): Promise<void> {
+    this.#editor?.setBusy(true);
+    const confirmed = await confirmDialog({
+      message: "Удалить публикацию сообщества?",
+      confirm: "Удалить",
+      cancel: "Отменить",
+    });
+    if (this.#destroyed) {
+      return;
+    }
+    if (!confirmed) {
+      this.#editor?.setBusy(false);
+      return;
+    }
+    const response = await api.deleteCommunityPost(this.#uid, post.uid);
+    if (this.#destroyed) {
+      return;
+    }
+    this.#editor?.setBusy(false);
+    if (response.status === 401) {
+      returnToLogin(this.#router);
+    } else if (response.status === 204) {
+      this.#posts?.remove(post.uid);
+      this.#editor?.close();
+    } else {
+      this.#editor?.setError(serverErrorMessage(response, "Не удалось удалить публикацию."));
+    }
+  }
   async #delete(community: CommunityDetails, button: HTMLButtonElement, error: HTMLElement): Promise<void> {
     if (this.#deleting) {
       return;

@@ -71,6 +71,7 @@ export class ChatsPage {
   #router: Router;
   #list!: HTMLElement;
   #status!: HTMLElement;
+  #retry!: HTMLButtonElement;
   #suggestions!: PeopleSection;
   #chats = new Map<string, Chat>();
   #unsubscribe: (() => void) | null = null;
@@ -96,13 +97,16 @@ export class ChatsPage {
         <section class="chat-list">
           <h1 class="chat-list__title">Ваши чаты</h1>
           <ul class="chat-list__items"></ul>
-          <p class="chat-list__status chat-list__status_loading">${MESSAGES.loading}</p>
+          <p class="chat-list__status chat-list__status_loading" role="status">${MESSAGES.loading}</p>
+          <button class="button button_outline chat-list__retry" type="button" hidden>Повторить загрузку</button>
         </section>
       `,
     );
     const card = main.lastElementChild as HTMLElement;
     this.#list = card.querySelector(".chat-list__items") as HTMLElement;
     this.#status = card.querySelector(".chat-list__status") as HTMLElement;
+    this.#retry = card.querySelector(".chat-list__retry") as HTMLButtonElement;
+    this.#retry.addEventListener("click", () => this.#router.navigate("/chats", true));
     this.#list.addEventListener(
       "error",
       (event) => {
@@ -169,9 +173,11 @@ export class ChatsPage {
     }
     if (status !== 200 || !data) {
       this.#status.textContent = MESSAGES.error;
+      this.#retry.hidden = false;
       return;
     }
     this.#chats = new Map(data.map((chat) => [chat.uid, chat]));
+    this.#retry.hidden = true;
     this.#renderList();
     chatSocket.refresh(data.map((chat) => chat.uid));
     if (data.length) {

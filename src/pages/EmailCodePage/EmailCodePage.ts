@@ -29,7 +29,7 @@ function template({ email, skip }: PendingEmail): string {
       ${logoTemplate("auth-card__logo")}
       <form class="auth-card__form" novalidate>
         <div class="auth-card__group">
-          <p class="auth-card__title">Код отправлен на<br>${escapeHtml(email)}</p>
+          <h1 class="auth-card__title">Код отправлен на<br>${escapeHtml(email)}</h1>
           <div class="auth-card__fields"></div>
           <button class="auth-card__resend" type="button" disabled></button>
           <p class="auth-card__server-error" role="alert"></p>

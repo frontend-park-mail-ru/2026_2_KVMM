@@ -9,6 +9,7 @@ import { Input } from "../Input/Input";
 export interface PostEditorHandlers {
   onSubmit: (text: string, post: PostData | null) => void;
   onDelete: (post: PostData) => void;
+  maxTextLength?: number;
 }
 
 const LABELS = { create: "Опубликовать", edit: "Изменить" };
@@ -93,12 +94,14 @@ export class PostEditor {
         type: "textarea",
         placeholder: "Что у вас нового?",
         attributes: { "aria-describedby": "post-editor-count" },
-        validate: (value) => validatePostText(value, postRuntime.maxTextLength),
+        validate: (value) => validatePostText(value, this.#limit),
       },
     );
     this.#text.render();
     this.#updateCounter();
-    this.#stopLimitWatch = postRuntime.onChange(() => this.#updateCounter());
+    if (this.#handlers.maxTextLength === undefined) {
+      this.#stopLimitWatch = postRuntime.onChange(() => this.#updateCounter());
+    }
 
     this.#open.addEventListener("click", () => this.#show(null));
     this.#form.addEventListener("input", () => this.#updateCounter());
@@ -185,7 +188,7 @@ export class PostEditor {
 
   /** Показывает, что сервер отклонил отправленный текст по длине. */
   showLimitError(): void {
-    const error = validatePostText(this.#text.value, postRuntime.maxTextLength);
+    const error = validatePostText(this.#text.value, this.#limit);
     if (error) {
       this.setFieldError(error);
       return;
@@ -195,12 +198,16 @@ export class PostEditor {
 
   #updateCounter(): void {
     const count = postTextLength(this.#text.value);
-    const limit = postRuntime.maxTextLength;
+    const limit = this.#limit;
     this.#counter.textContent = `${count} / ${limit} симв.`;
     this.#counter.classList.toggle("post-editor__counter_over", count > limit);
     if (count > limit || (count > 0 && this.#text.hasError)) {
       this.#text.validate();
     }
+  }
+
+  get #limit(): number {
+    return this.#handlers.maxTextLength ?? postRuntime.maxTextLength;
   }
 
   /**

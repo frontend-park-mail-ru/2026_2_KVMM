@@ -22,7 +22,7 @@
     background: var(--color-field);
 
     &:focus-within {
-      outline: 2px solid var(--color-primary);
+      box-shadow: 0 0 0 2px var(--color-link);
     }
   }
 
@@ -34,6 +34,10 @@
     background: transparent;
     color: var(--color-text);
     font: var(--font-body);
+
+    &:focus {
+      outline: none;
+    }
   }
 
   &__search-submit {
@@ -43,6 +47,11 @@
     background: var(--color-surface);
     color: var(--color-link);
     font: var(--font-title);
+
+    &:focus-visible {
+      outline: 2px solid var(--color-link);
+      outline-offset: -2px;
+    }
   }
 
   &__error {
@@ -83,6 +92,22 @@
     display: block;
     width: 24px;
     height: 24px;
+  }
+}
+
+@media (min-width: 768px) {
+  .header {
+    display: grid;
+    grid-template-columns: minmax(150px, 212px) minmax(0, 1fr) minmax(110px, 212px) auto;
+
+    &__search {
+      justify-self: center;
+      width: min(100%, 640px);
+    }
+
+    &__logout {
+      grid-column: 4;
+    }
   }
 }
 

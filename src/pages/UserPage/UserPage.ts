@@ -1,5 +1,5 @@
 import { api } from "../../modules/api";
-import type { ApiResult } from "../../modules/api";
+import type { ApiResult, Profile } from "../../modules/api";
 import type { Router, RouteParams } from "@nexly/router";
 import { user } from "../../modules/user";
 import { people } from "../../modules/people";
@@ -67,8 +67,7 @@ export class UserPage {
   #list!: PostList;
   #name: string | null = null;
   #avatarPath: string | null = null;
-  #bio = "";
-  #birthday = "";
+  #details: Partial<Pick<Profile, "bio" | "birthday" | "city" | "education" | "workplace" | "nickname" | "email" | "phone_number">> = {};
   #relation: RelationStatus | null = null;
   #error = "";
   #isPostsLoaded = false;
@@ -154,8 +153,7 @@ export class UserPage {
     this.#card = replaceProfileCard(this.#card, {
       name: this.#name,
       avatarPath: this.#avatarPath,
-      bio: this.#bio,
-      birthday: this.#birthday,
+      ...this.#details,
       actions: this.#isMissing ? "" : buttons + error,
     });
   }
@@ -220,8 +218,16 @@ export class UserPage {
       return;
     }
     const profile = status === 200 ? data : null;
-    this.#bio = profile?.bio ?? "";
-    this.#birthday = profile?.birthday ?? "";
+    this.#details = {
+      bio: profile?.bio,
+      birthday: profile?.birthday,
+      city: profile?.city,
+      education: profile?.education,
+      workplace: profile?.workplace,
+      nickname: profile?.nickname,
+      email: profile?.email,
+      phone_number: profile?.phone_number,
+    };
     this.#learn(
       profile ? displayName(profile) : "",
       profile ? (profile.avatar_urls?.[0] ?? "") : null,

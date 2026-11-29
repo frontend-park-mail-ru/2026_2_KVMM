@@ -34,6 +34,7 @@ export interface PostListConfig {
   fill?: boolean;
   watchNew?: boolean;
   onEdit?: (post: PostData) => void;
+  canEditAll?: boolean;
   onUnauthorized: () => void;
 }
 
@@ -222,6 +223,7 @@ export class PostList {
   #createPost(post: PostData): Post {
     const item = new Post(this.#list, post, {
       onEdit: this.#config.onEdit,
+      canEditAll: this.#config.canEditAll,
       onUnauthorized: this.#config.onUnauthorized,
     });
     this.#posts.set(post.uid, item);

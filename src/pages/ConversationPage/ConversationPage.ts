@@ -18,7 +18,7 @@ import { AppLayout } from "../../components/AppLayout/AppLayout";
 const MESSAGES = {
   loading: "Загружаем вашу переписку",
   empty: "Ваша история общения начинается сейчас!",
-  error: "Произошла ошибка, обновите страницу",
+  error: "Не удалось загрузить переписку",
 };
 
 const ERRORS = {
@@ -39,9 +39,10 @@ const STICK_TO_BOTTOM = 120;
  * Пузырь сообщения: свои справа, чужие слева, удалённые — серым курсивом. Текст экранируется.
  * @param message Сообщение.
  * @param myUid UUID текущего пользователя.
+ * @param parent Сообщение, на которое ответили.
  * @returns Разметка сообщения.
  */
-function messageTemplate(message: ChatMessage, myUid: string): string {
+function messageTemplate(message: ChatMessage, myUid: string, parent?: ChatMessage): string {
   const mine = message.author_uid === myUid ? " conversation__message_mine" : "";
   const text =
     message.message_text === null
@@ -49,8 +50,14 @@ function messageTemplate(message: ChatMessage, myUid: string): string {
       : `<p class="conversation__text">${escapeHtml(message.message_text)}</p>`;
   return `
     <li class="conversation__message${mine}" data-uid="${escapeHtml(message.uid)}">
+      ${message.reply_from ? `
+        <blockquote class="conversation__quote">${escapeHtml(parent?.message_text ?? "Исходное сообщение недоступно")}</blockquote>
+      ` : ""}
       ${text}
-      <time class="conversation__date" datetime="${escapeHtml(message.created_at)}">${formatDate(message.created_at)}</time>
+      <div class="conversation__message-meta">
+        ${message.message_text !== null ? '<button class="conversation__reply" type="button" data-action="reply">Ответить</button>' : ""}
+        <time class="conversation__date" datetime="${escapeHtml(message.created_at)}">${formatDate(message.created_at)}</time>
+      </div>
     </li>
   `;
 }
@@ -86,6 +93,11 @@ const TEMPLATE = `
       <div class="conversation__messages" role="log" aria-live="polite">
         <ol class="conversation__list"></ol>
         <p class="conversation__notice conversation__notice_loading">${MESSAGES.loading}</p>
+        <button class="conversation__retry" type="button" hidden>Повторить загрузку</button>
+      </div>
+      <div class="conversation__reply-draft" hidden>
+        <p></p>
+        <button type="button" aria-label="Отменить ответ">×</button>
       </div>
       <form class="conversation__form" novalidate>
         <textarea class="conversation__input" name="message" rows="1" maxlength="${MAX_LENGTH}" placeholder="Введите текст сообщения" aria-label="Сообщение"></textarea>
@@ -115,6 +127,10 @@ export class ConversationPage {
   #input!: HTMLTextAreaElement;
   #send!: HTMLButtonElement;
   #error!: HTMLElement;
+  #retry!: HTMLButtonElement;
+  #replyDraft!: HTMLElement;
+  #replyTo?: ChatMessage;
+  #parents = new Map<string, ChatMessage>();
   #chats: Chat[] = [];
   #messages = new Map<string, ChatMessage>();
   #cursor = "";
@@ -156,6 +172,25 @@ export class ConversationPage {
     this.#input = find(".conversation__input");
     this.#send = find(".conversation__send");
     this.#error = find(".conversation__error");
+    this.#retry = find(".conversation__retry");
+    this.#replyDraft = find(".conversation__reply-draft");
+    this.#setFormDisabled(true);
+    this.#retry.addEventListener("click", () => {
+      this.#isFailed = false;
+      this.#retry.hidden = true;
+      this.#showNotice(MESSAGES.loading);
+      void this.#loadOlder();
+    });
+    this.#replyDraft.querySelector("button")?.addEventListener("click", () => this.#setReply());
+    this.#list.addEventListener("click", (event) => {
+      const target = (event.target as Element).closest('[data-action="reply"]');
+      const uid = target?.closest<HTMLElement>("[data-uid]")?.dataset.uid;
+      const message = uid ? this.#messages.get(uid) : undefined;
+      if (message && !this.#send.disabled) {
+        this.#setReply(message);
+        this.#input.focus();
+      }
+    });
 
     root.addEventListener(
       "error",
@@ -259,10 +294,12 @@ export class ConversationPage {
         ? "/profile"
         : `/profile/${encodeURIComponent(partner.uid)}`;
     this.#header.innerHTML = `
+      <a class="conversation__back" href="/chats" data-link>К чатам</a>
       <a class="conversation__person" href="${href}" data-link draggable="false">
         ${avatarTemplate("conversation", name, avatarPath)}
         <span class="conversation__name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
       </a>
+      <span class="conversation__presence" title="Статус собеседника пока недоступен">Статус недоступен</span>
     `;
     this.#header.classList.remove("conversation__header_hidden");
   }
@@ -288,10 +325,19 @@ export class ConversationPage {
     if (response.status !== 200 || !response.data?.messages) {
       this.#isFailed = true;
       this.#showNotice(MESSAGES.error);
-      this.#setFormDisabled(true);
+      this.#retry.hidden = false;
+      if (isFirst) {
+        this.#setFormDisabled(true);
+      }
       return;
     }
     this.#isStarted = true;
+    if (isFirst) {
+      this.#setFormDisabled(false);
+    }
+    for (const parent of response.data.parents ?? []) {
+      this.#parents.set(parent.uid, parent);
+    }
     this.#seenCursors.add(this.#cursor);
     const next = nextCursor(this.#cursor, response.data, this.#seenCursors);
     this.#cursor = next.cursor;
@@ -320,7 +366,10 @@ export class ConversationPage {
   #renderMessages(): void {
     const messages = [...this.#messages.values()];
     this.#list.innerHTML = messages
-      .map((message) => messageTemplate(message, this.#myUid))
+      .map((message) => {
+        const uid = message.reply_from;
+        return messageTemplate(message, this.#myUid, uid ? this.#messages.get(uid) ?? this.#parents.get(uid) : undefined);
+      })
       .join("");
     this.#showNotice(messages.length ? "" : MESSAGES.empty);
   }
@@ -385,6 +434,9 @@ export class ConversationPage {
    * Отправляет сообщение через сокет. Пустое не отправляется, пока идёт отправка, поле и кнопка заблокированы.
    */
   async #submit(): Promise<void> {
+    if (this.#send.disabled) {
+      return;
+    }
     const text = this.#input.value.trim();
     if (!text) {
       this.#setError(ERRORS.empty);
@@ -393,7 +445,7 @@ export class ConversationPage {
     }
     this.#setError("");
     this.#setFormDisabled(true);
-    const result = await chatSocket.send(this.#chatUid, text);
+    const result = await chatSocket.send(this.#chatUid, text, this.#replyTo?.uid);
     if (this.#isDestroyed) {
       return;
     }
@@ -407,6 +459,7 @@ export class ConversationPage {
    */
   #onSent(result: SendResult): void {
     if (result.ok) {
+      this.#setReply();
       this.#input.value = "";
       this.#fitInput();
       this.#addMessage(result.message);
@@ -420,6 +473,13 @@ export class ConversationPage {
     this.#setError(
       OFFLINE_CODES.has(result.code) ? ERRORS.offline : ERRORS.failed,
     );
+  }
+
+  #setReply(message?: ChatMessage): void {
+    this.#replyTo = message;
+    this.#replyDraft.hidden = !message;
+    const preview = this.#replyDraft.querySelector("p") as HTMLElement;
+    preview.textContent = message ? `Ответ на: ${message.message_text ?? DELETED}` : "";
   }
 
   /**

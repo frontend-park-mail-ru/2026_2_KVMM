@@ -1,9 +1,11 @@
 import type { RouteParams, Router } from "@nexly/router";
 import { AppLayout } from "../../components/AppLayout/AppLayout";
 import { Input } from "../../components/Input/Input";
+import { FileField } from "../../components/FileField/FileField";
 import { api } from "../../modules/api";
-import type { Community } from "../../modules/api";
+import type { ApiResult, Community } from "../../modules/api";
 import { serverErrorMessage } from "../../modules/errors";
+import { validateAvatarFile } from "../../modules/validation";
 import { communityAvatar, communityPath, returnToLogin } from "./communityView";
 
 const SAVE_ERROR = "Не удалось подтвердить сохранение. Проверьте список сообществ перед повторной попыткой.";
@@ -15,6 +17,9 @@ export class CommunityFormPage {
   #uid?: string;
   #name!: Input;
   #bio!: Input;
+  #photo!: FileField;
+  #previewUrl = "";
+  #savedCommunity?: Community;
   #fields!: HTMLFieldSetElement;
   #save!: HTMLButtonElement;
   #error!: HTMLElement;
@@ -72,11 +77,17 @@ export class CommunityFormPage {
     main.innerHTML = `
       <section class="community-create">
         <h1 class="communities__title">${title}</h1>
-        ${communityAvatar(community)}
+        <div class="community-create__preview">${communityAvatar(community)}</div>
         <form class="community-create__form" novalidate>
           <fieldset class="community-create__fields">
+            <div data-field="avatar"></div>
             <div data-field="bio"></div>
             <div data-field="name"></div>
+            <label class="community-create__topic">
+              Тематика
+              <select disabled aria-describedby="community-topic-note"><option>Выберите тематику</option></select>
+              <span id="community-topic-note">Выбор тематики пока недоступен.</span>
+            </label>
             <div class="community-create__actions">
               <button class="button button_neutral" type="button">Отменить</button>
               <button class="button button_primary" type="submit">${saveLabel}</button>
@@ -90,6 +101,27 @@ export class CommunityFormPage {
     this.#fields = form.querySelector("fieldset") as HTMLFieldSetElement;
     this.#save = form.querySelector('[type="submit"]') as HTMLButtonElement;
     this.#error = form.querySelector(".community-create__error") as HTMLElement;
+    const preview = main.querySelector(".community-create__preview") as HTMLElement;
+    this.#photo = new FileField(form.querySelector('[data-field="avatar"]') as HTMLElement, {
+      name: "avatar",
+      hint: "Фото сообщества: PNG или JPEG до 5 МБ",
+      accept: "image/png,image/jpeg",
+      validate: validateAvatarFile,
+      onChange: (file) => {
+        this.#releasePreview();
+        if (!file) {
+          preview.innerHTML = communityAvatar(community);
+          return;
+        }
+        this.#previewUrl = URL.createObjectURL(file);
+        const image = document.createElement("img");
+        image.className = "community-create__photo";
+        image.alt = "Предпросмотр фотографии";
+        image.src = this.#previewUrl;
+        preview.replaceChildren(image);
+      },
+    });
+    this.#photo.render();
     this.#bio = new Input(form.querySelector('[data-field="bio"]') as HTMLElement, {
       name: "bio",
       type: "textarea",
@@ -116,7 +148,8 @@ export class CommunityFormPage {
     this.#bio.value = community?.bio ?? "";
     this.#name.value = community?.community_name ?? "";
     form.querySelector('[type="button"]')?.addEventListener("click", () => {
-      this.#router.navigate(community ? communityPath(community.uid) : "/communities", Boolean(community));
+      const saved = this.#savedCommunity ?? community;
+      this.#router.navigate(saved ? communityPath(saved.uid) : "/communities", Boolean(saved));
     });
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -127,6 +160,14 @@ export class CommunityFormPage {
   /** Игнорирует результат сохранения после ухода со страницы. */
   destroy(): void {
     this.#destroyed = true;
+    this.#releasePreview();
+  }
+
+  #releasePreview(): void {
+    if (this.#previewUrl) {
+      URL.revokeObjectURL(this.#previewUrl);
+      this.#previewUrl = "";
+    }
   }
 
   async #submit(uid: string | undefined, saveLabel: string): Promise<void> {
@@ -136,25 +177,52 @@ export class CommunityFormPage {
     this.#error.textContent = "";
     const validName = this.#name.validate();
     const validBio = this.#bio.validate();
+    const validPhoto = this.#photo.validate();
     if (!validName || !validBio) {
       (validName ? this.#bio : this.#name).focus();
+      return;
+    }
+    if (!validPhoto) {
       return;
     }
 
     const name = this.#name.value.trim();
     const bio = this.#bio.value.trim();
+    const photo = this.#photo.file;
+    const saved = this.#savedCommunity;
+    uid = saved?.uid ?? uid;
     this.#fields.disabled = true;
     this.#save.textContent = "Сохраняем…";
-    const response = uid ? await api.updateCommunity(uid, name, bio) : await api.createCommunity(name, bio);
+    const response: ApiResult<Community> = saved?.community_name === name && saved.bio === bio
+      ? { status: 200, data: saved }
+      : uid ? await api.updateCommunity(uid, name, bio) : await api.createCommunity(name, bio);
     if (this.#destroyed) {
       return;
     }
-    this.#fields.disabled = false;
-    this.#save.textContent = saveLabel;
     if (response.status === (uid ? 200 : 201) && response.data?.uid) {
+      this.#savedCommunity = response.data;
+      if (photo) {
+        const upload = await api.uploadCommunityAvatar(response.data.uid, photo);
+        if (this.#destroyed) {
+          return;
+        }
+        if (upload.status === 401) {
+          returnToLogin(this.#router);
+          return;
+        }
+        if (upload.status !== 201) {
+          this.#fields.disabled = false;
+          this.#save.textContent = "Сохранить";
+          this.#error.textContent = "Название и описание сохранены. Фото загрузить не удалось.";
+          this.#photo.setError(serverErrorMessage(upload, "Выберите другое фото или повторите загрузку."));
+          return;
+        }
+      }
       this.#router.navigate(communityPath(response.data.uid), Boolean(uid));
       return;
     }
+    this.#fields.disabled = false;
+    this.#save.textContent = saved ? "Сохранить" : saveLabel;
     if (response.status === 401) {
       returnToLogin(this.#router);
       return;

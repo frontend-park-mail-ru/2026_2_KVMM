@@ -15,6 +15,7 @@ import { serverErrorMessage } from "../../modules/errors";
  */
 export interface PostOptions {
   onEdit?: (post: PostData) => void;
+  canEditAll?: boolean;
   onUnauthorized?: () => void;
 }
 
@@ -121,14 +122,14 @@ function template(post: PostData, canEdit: boolean): string {
           <span class="post__action-icon post__like-icon" aria-hidden="true"></span>
           <span class="post__like-count" id="${likesId}">${escapeHtml(post.likes_count)}</span>
         </button>
-        <span class="post__action">
+        <button class="post__action" type="button" disabled title="Комментарии пока недоступны" aria-label="Комментарии пока недоступны">
           <img class="post__action-icon" draggable="false" src="${commentIcon}" width="20" height="20" alt="">
-          Комментарии
-        </span>
-        <span class="post__action">
+          <span>${escapeHtml(post.comments_count)}</span>
+        </button>
+        <button class="post__action" type="button" disabled title="Репосты пока недоступны" aria-label="Репосты пока недоступны">
           <img class="post__action-icon" draggable="false" src="${shareIcon}" width="20" height="20" alt="">
-          Поделиться
-        </span>
+          <span>${escapeHtml(post.reposts_count)}</span>
+        </button>
         <p class="post__like-error" role="alert"></p>
       </footer>
     </article>
@@ -206,7 +207,7 @@ export class Post {
   #markup(): string {
     const isOwn =
       user.profile !== null && this.#post.author_profile_uid === user.profile.uid;
-    return template(this.#post, Boolean(this.#options.onEdit) && isOwn);
+    return template(this.#post, Boolean(this.#options.onEdit) && (isOwn || this.#options.canEditAll === true));
   }
 
   /**

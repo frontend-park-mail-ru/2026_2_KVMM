@@ -81,7 +81,7 @@ export type SendResult =
 type ChannelMessage =
   | { kind: "event"; event: ChatEvent }
   | { kind: "state"; state: ChatSocketState }
-  | { kind: "send"; id: string; chatUid: string; text: string }
+  | { kind: "send"; id: string; chatUid: string; text: string; replyTo?: string }
   | { kind: "sent"; id: string; result: SendResult }
   | { kind: "refresh"; chatUids: string[] }
   | { kind: "wake" }
@@ -91,6 +91,7 @@ type ChannelMessage =
 interface Outgoing {
   chatUid: string;
   text: string;
+  replyTo?: string;
   expires: number;
   isRetried: boolean;
   finish: (result: SendResult) => void;
@@ -205,9 +206,10 @@ export class ChatSocket {
    * Отправляет сообщение через соединение лидера. Пока соединения нет, сообщение ждёт до 10 секунд.
    * @param chatUid Чат.
    * @param text Текст сообщения.
+   * @param replyTo UUID исходного сообщения, если это ответ.
    * @returns Сохранённое бэком сообщение или код ошибки.
    */
-  send(chatUid: string, text: string): Promise<SendResult> {
+  send(chatUid: string, text: string, replyTo?: string): Promise<SendResult> {
     return new Promise((resolve) => {
       if (!this.#isRunning) {
         resolve({ ok: false, code: "stopped" });
@@ -228,10 +230,10 @@ export class ChatSocket {
         SEND_TIMEOUT,
       );
       if (this.#isLeader) {
-        this.#enqueue(chatUid, text, finish);
+        this.#enqueue(chatUid, text, finish, replyTo);
       } else {
         this.#requests.set(id, finish);
-        this.#post({ kind: "send", id, chatUid, text });
+        this.#post({ kind: "send", id, chatUid, text, replyTo });
       }
     });
   }
@@ -326,8 +328,11 @@ export class ChatSocket {
       return;
     }
     if (message.kind === "send") {
-      this.#enqueue(message.chatUid, message.text, (result) =>
-        this.#post({ kind: "sent", id: message.id, result }),
+      this.#enqueue(
+        message.chatUid,
+        message.text,
+        (result) => this.#post({ kind: "sent", id: message.id, result }),
+        message.replyTo,
       );
     } else if (message.kind === "refresh") {
       this.#refresh(message.chatUids);
@@ -544,15 +549,18 @@ export class ChatSocket {
    * @param chatUid Чат.
    * @param text Текст.
    * @param finish Куда сообщить итог.
+   * @param replyTo UUID сообщения, на которое отвечают.
    */
   #enqueue(
     chatUid: string,
     text: string,
     finish: (result: SendResult) => void,
+    replyTo?: string,
   ): void {
     this.#outbox.push({
       chatUid,
       text,
+      replyTo,
       finish,
       expires: Date.now() + SEND_TIMEOUT,
       isRetried: false,
@@ -583,7 +591,7 @@ export class ChatSocket {
         JSON.stringify({
           type: "message",
           chat_uid: item.chatUid,
-          message: { message_text: item.text },
+          message: { message_text: item.text, reply_from: item.replyTo },
         }),
       );
       const queue = this.#inflight.get(item.chatUid) ?? [];

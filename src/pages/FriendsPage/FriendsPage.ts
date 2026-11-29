@@ -17,7 +17,7 @@ import { loadIncomingUids } from "../../modules/relations";
 
 const MESSAGES = {
   loading: "Загружаем список друзей",
-  error: "Произошла ошибка, обновите страницу",
+  error: "Не удалось загрузить друзей и заявки",
   noFriends: "У вас пока нет друзей, найдите их среди возможных знакомых",
   alone: "У вас пока нет друзей",
 };
@@ -81,9 +81,12 @@ export class FriendsPage {
     const main = new AppLayout(this.#parent, this.#router, "friends").render();
     main.insertAdjacentHTML(
       "beforeend",
-      `<p class="friends-status friends-status_loading">${MESSAGES.loading}</p>`,
+      `<p class="friends-status friends-status_loading" role="status">${MESSAGES.loading}</p>
+      <button class="button button_outline friends-retry" type="button" hidden>Повторить загрузку</button>`,
     );
-    this.#status = main.lastElementChild as HTMLElement;
+    this.#status = main.querySelector(".friends-status") as HTMLElement;
+    const retry = main.querySelector<HTMLButtonElement>(".friends-retry") as HTMLButtonElement;
+    retry.addEventListener("click", () => this.#router.navigate("/friends", true));
     const incomingUids = loadIncomingUids();
     const onAction = (action: string, person: ShortProfile) =>
       this.#act(action, person);
@@ -145,7 +148,7 @@ export class FriendsPage {
       ({ profiles, pageSize, hasMore }) =>
         this.#incoming.sync(profiles, pageSize, hasMore),
     );
-    this.#loadAll();
+    void this.#loadAll(retry);
   }
 
   /**
@@ -166,8 +169,9 @@ export class FriendsPage {
 
   /**
    * Загружает все четыре секции параллельно. Отправленные заявки — целиком: бэк отдаёт их вперемешку с входящими.
+   * @param retry Кнопка повторной загрузки.
    */
-  async #loadAll(): Promise<void> {
+  async #loadAll(retry: HTMLButtonElement): Promise<void> {
     const statuses = await Promise.all([
       this.#incoming.load(),
       this.#sent.loadAll(),
@@ -184,6 +188,7 @@ export class FriendsPage {
     }
     if (statuses.some((status) => status !== 200)) {
       this.#status.textContent = MESSAGES.error;
+      retry.hidden = false;
       return;
     }
     this.#isLoaded = true;

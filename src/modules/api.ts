@@ -20,6 +20,9 @@ export interface Profile {
   gender?: string;
   birthday?: string;
   bio?: string;
+  city?: string;
+  education?: string;
+  workplace?: string;
   avatar_urls?: string[];
   created_at: string;
 }
@@ -239,6 +242,9 @@ export interface ProfileUpdate {
   gender?: string;
   birthday?: string;
   bio?: string;
+  city?: string;
+  education?: string;
+  workplace?: string;
 }
 
 /**
@@ -372,7 +378,7 @@ export const api = {
   communities: (offset: number, limit: number) =>
     request<CommunitiesResponse>("GET", `/communities?offset=${offset}&limit=${limit}`),
   communitySubscriptions: (offset: number, limit: number) =>
-    request<CommunitiesResponse>("GET", `/communities/subscriptions?offset=${offset}&limit=${limit}`),
+    request<CommunitiesResponse>("GET", `/communities/subscriptions?offset=${offset}&limit=${limit}`, { cache: "no-store" }),
   community: (uid: string) =>
     request<CommunityDetails>("GET", `/communities/${encodeURIComponent(uid)}`, { cache: "no-store" }),
   createCommunity: (name: string, bio: string) =>
@@ -381,13 +387,39 @@ export const api = {
     request<Community>("PATCH", `/communities/${encodeURIComponent(uid)}`, { body: { community_name: name, bio } }),
   deleteCommunity: (uid: string) =>
     request<unknown>("DELETE", `/communities/${encodeURIComponent(uid)}`),
+  setCommunitySubscription: (uid: string, subscribed: boolean) =>
+    request<unknown>(subscribed ? "POST" : "DELETE", `/communities/${encodeURIComponent(uid)}/subscribe`),
+  uploadCommunityAvatar: (uid: string, file: File) => {
+    const body = new FormData();
+    body.set("avatar", file);
+    return request<Avatar>("POST", `/communities/${encodeURIComponent(uid)}/avatar`, { body });
+  },
+  assignCommunityAdmin: (uid: string, profileUid: string) =>
+    request<unknown>("POST", `/communities/${encodeURIComponent(uid)}/admins`, { body: { profile_uid: profileUid } }),
   communityPosts: (uid: string, cursor: string, limit: number) => {
     const params = postPageQuery(cursor, limit);
     params.set("community_uid", uid);
     return request<FeedResponse>("GET", `/community-posts/list?${params}`);
   },
-  updateProfile: (fields: ProfileUpdate) =>
-    request<Profile>("PATCH", "/profile/update", { body: fields }),
+  saveCommunityPost: (communityUid: string, text: string, postUid?: string) =>
+    request<Post>(postUid ? "PATCH" : "POST", postUid ? "/community-posts/update" : "/community-posts/create", {
+      body: { community_uid: communityUid, post_uid: postUid, post_text: text },
+    }),
+  deleteCommunityPost: (communityUid: string, postUid: string) => {
+    const params = new URLSearchParams({ community_uid: communityUid, post_uid: postUid });
+    return request<unknown>("DELETE", `/community-posts/delete?${params}`);
+  },
+  updateProfile: async (fields: ProfileUpdate): Promise<ApiResult<Profile>> => {
+    const names = Object.keys(fields);
+    if (names.length && names.every((name) => ["city", "education", "workplace"].includes(name))) {
+      const current = await request<Session>("GET", "/auth/me", { cache: "no-store" });
+      if (current.status !== 200 || !isSession(current.data)) {
+        return { status: current.status, data: null };
+      }
+      fields = { ...fields, bio: current.data.profile.bio ?? "" };
+    }
+    return request<Profile>("PATCH", "/profile/update", { body: fields });
+  },
   uploadAvatar: (file: File) => {
     const form = new FormData();
     form.append("avatar", file);
@@ -444,7 +476,7 @@ export const api = {
     request<unknown>("PUT", `/posts/${encodeURIComponent(postUid)}/like`),
   unlikePost: (postUid: string) =>
     request<unknown>("DELETE", `/posts/${encodeURIComponent(postUid)}/like`),
-  avatars: () => request<{ avatars: Avatar[] }>("GET", "/profile/avatars"),
+  avatars: () => request<{ avatars: Avatar[] }>("GET", "/profile/avatars", { cache: "no-store" }),
   friends: (cursor: number) =>
     request<RelationshipsResponse>(
       "GET",
@@ -478,7 +510,7 @@ export const api = {
       body: { profile_uid: profileUid, relationships_type: FRIENDSHIP },
     }),
   deleteAvatar: (avatarUid: string) =>
-    request<null>("DELETE", `/profile/avatars/${encodeURIComponent(avatarUid)}`),
+    request<unknown>("DELETE", `/profile/avatars/${encodeURIComponent(avatarUid)}`),
   chats: (cursor: string) =>
     request<ChatsResponse>(
       "GET",

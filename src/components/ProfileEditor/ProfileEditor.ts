@@ -15,11 +15,14 @@ const MAIN_FIELDS = [
   "patronymic",
   "gender",
   "birthday",
+  "city",
+  "education",
+  "workplace",
 ];
 
 const SIDE_FIELDS = ["bio"];
 
-const CLEARABLE_FIELDS = new Set(["phone_number", "bio"]);
+const CLEARABLE_FIELDS = new Set(["phone_number", "bio", "city", "education", "workplace"]);
 
 const REQUIRED = "Заполните поле";
 
@@ -38,6 +41,7 @@ export interface ProfileChanges {
 export interface ProfileEditorConfig {
   onSubmit: (changes: ProfileChanges) => void;
   onCancel: () => void;
+  onRemoveAvatar: () => void;
 }
 
 /**
@@ -57,6 +61,7 @@ function template(): string {
         </div>
         <div class="profile-editor__side">
           <img class="profile-editor__avatar" draggable="false" src="${avatarPlaceholder}" width="320" height="185" alt="">
+          <button class="profile-editor__remove-avatar" type="button" hidden>Удалить текущее фото</button>
         </div>
       </div>
       <p class="profile-editor__error" role="alert"></p>
@@ -101,6 +106,7 @@ export class ProfileEditor {
   #submit!: HTMLButtonElement;
   #error!: HTMLElement;
   #avatar!: HTMLImageElement;
+  #removeAvatar!: HTMLButtonElement;
   #fields: Record<string, Input> = {};
   #photo!: FileField;
   #initial: Record<string, string> = {};
@@ -139,6 +145,8 @@ export class ProfileEditor {
     this.#avatar = this.#form.querySelector(
       ".profile-editor__avatar",
     ) as HTMLImageElement;
+    this.#removeAvatar = this.#form.querySelector(".profile-editor__remove-avatar") as HTMLButtonElement;
+    this.#removeAvatar.addEventListener("click", () => this.#config.onRemoveAvatar());
 
     const configs = fieldConfigs((name) => this.#fields[name]?.value ?? "");
     const main = this.#form.querySelector(
@@ -177,6 +185,7 @@ export class ProfileEditor {
    */
   open(profile: Profile, avatarUrl: string): void {
     this.#avatarUrl = avatarUrl;
+    this.#removeAvatar.hidden = !avatarUrl;
     this.reset(profile);
     this.#form.classList.remove("profile-editor_hidden");
     this.#fields[MAIN_FIELDS[0]].focus();
@@ -215,6 +224,7 @@ export class ProfileEditor {
    */
   setAvatar(avatarUrl: string): void {
     this.#avatarUrl = avatarUrl;
+    this.#removeAvatar.hidden = !avatarUrl;
     this.#photo.clear();
     this.#showPreview(null);
     this.#updateSubmit();
@@ -234,8 +244,8 @@ export class ProfileEditor {
    */
   setBusy(isBusy: boolean): void {
     this.#form
-      .querySelectorAll("button")
-      .forEach((button) => (button.disabled = isBusy));
+      .querySelectorAll<HTMLInputElement | HTMLButtonElement>('button, input[type="file"]')
+      .forEach((control) => (control.disabled = isBusy));
     if (!isBusy) {
       this.#updateSubmit();
     }

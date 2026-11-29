@@ -21,6 +21,7 @@ import { CommunitiesPage } from "./pages/CommunitiesPage/CommunitiesPage";
 import { CommunityPage } from "./pages/CommunitiesPage/CommunityPage";
 import { CommunityFormPage } from "./pages/CommunitiesPage/CommunityFormPage";
 import { SearchPage } from "./pages/SearchPage/SearchPage";
+import { SettingsPage } from "./pages/SettingsPage/SettingsPage";
 import { SIGNUP_STEPS, signupDraft } from "./modules/signupDraft";
 import type { Route } from "@nexly/router";
 
@@ -52,6 +53,7 @@ const routes: Record<string, Route> = {
   "/signup/code": emailCodeRoute(SIGNUP_STEPS[0], false),
   "/feed": { page: FeedPage, auth: true },
   "/search": { page: SearchPage, auth: true },
+  "/settings": { page: SettingsPage, auth: true },
   "/communities": { page: CommunitiesPage, auth: true },
   "/communities/create": { page: CommunityFormPage, auth: true },
   "/communities/:uid/edit": { page: CommunityFormPage, auth: true },
