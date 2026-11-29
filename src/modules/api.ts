@@ -132,6 +132,7 @@ export interface ShortProfile {
   profile_name?: string;
   surname?: string;
   patronymic?: string;
+  avatar_url?: string;
   avatar_urls?: string;
 }
 

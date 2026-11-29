@@ -110,7 +110,7 @@ export class AppLayout {
       }
     };
     render(cards[0], profiles.status === 200 && Array.isArray(profiles.data?.profiles)
-      ? profiles.data.profiles.map((profile) => `<li><a data-link href="/profile/${encodeURIComponent(profile.uid)}">${avatarTemplate("app-layout", displayName(profile), profile.avatar_urls ?? "")}<span>${escapeHtml(displayName(profile))}</span></a></li>`)
+      ? profiles.data.profiles.map((profile) => `<li><a data-link href="/profile/${encodeURIComponent(profile.uid)}">${avatarTemplate("app-layout", displayName(profile), profile.avatar_url ?? profile.avatar_urls ?? "")}<span>${escapeHtml(displayName(profile))}</span></a></li>`)
       : null);
     render(cards[1], communities.status === 200 && Array.isArray(communities.data?.communities)
       ? communities.data.communities.map((community) => `<li><a data-link href="/communities/${encodeURIComponent(community.uid)}">${avatarTemplate("app-layout", community.community_name, community.avatar_url ?? "")}<span>${escapeHtml(community.community_name)}</span></a></li>`)
