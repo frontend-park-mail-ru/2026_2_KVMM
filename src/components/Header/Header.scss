@@ -121,6 +121,12 @@
     &__search {
       order: 1;
       flex: 1 0 100%;
+      width: 100%;
+      min-height: 48px;
+    }
+
+    &__search-input {
+      font-size: 16px;
     }
 
     &__error {

@@ -96,6 +96,23 @@ user.onChange(() => {
 postRuntime.watch();
 renderOfflineBanner(document.body);
 watchAvatars();
+const scrollTopButton = document.createElement("button");
+scrollTopButton.className = "scroll-top";
+scrollTopButton.type = "button";
+scrollTopButton.hidden = true;
+scrollTopButton.setAttribute("aria-label", "Наверх");
+scrollTopButton.title = "Наверх";
+scrollTopButton.textContent = "↑";
+document.body.append(scrollTopButton);
+window.addEventListener("scroll", () => {
+  scrollTopButton.hidden = window.scrollY < 400;
+}, { passive: true });
+scrollTopButton.addEventListener("click", () => {
+  window.scrollTo({
+    top: 0,
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+  });
+});
 if (SERVICE_WORKER) {
   network.registerWorker();
 }

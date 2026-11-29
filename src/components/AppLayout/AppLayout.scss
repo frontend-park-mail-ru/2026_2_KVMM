@@ -87,7 +87,11 @@
     }
 
     &__aside {
-      position: static;
+      position: sticky;
+      top: 138px;
+      z-index: 1;
+      padding-bottom: 4px;
+      background: var(--color-page);
     }
   }
 }
