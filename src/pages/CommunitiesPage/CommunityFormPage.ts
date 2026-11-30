@@ -316,7 +316,7 @@ export class CommunityFormPage {
       <div class="community-create__topic-row">
         <ul class="community-create__topic-list">${tags}</ul>
         ${canAdd ? `<button class="community-create__topic-add" type="button" data-action="add-topic" aria-label="Добавить тематику"><img src="${interestPlusIcon}" width="21" height="21" alt=""></button>` : ""}
-        ${this.#isAddingTopic ? '<input class="community-create__topic-input" maxlength="64" autocomplete="off" placeholder="Новая тематика" aria-label="Новая тематика">' : ""}
+        ${this.#isAddingTopic ? '<input class="community-create__topic-input" maxlength="32" autocomplete="off" placeholder="Новая тематика" aria-label="Новая тематика">' : ""}
       </div>
       <p class="community-create__topic-note">${this.#topics.length >= 20 ? "Можно добавить не более 20 тематик." : ""}</p>
       <p class="community-create__topic-error" role="alert">${escapeHtml(this.#topicsError)}</p>
@@ -327,6 +327,8 @@ export class CommunityFormPage {
     const name = rawName.trim();
     if (!name) {
       this.#topicsError = "Введите название тематики.";
+    } else if ([...name].length > 32) {
+      this.#topicsError = "Тематика должна быть не длиннее 32 символов.";
     } else if (this.#topics.some((topic) => topic.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
       this.#topicsError = "Такая тематика уже добавлена.";
     } else if (this.#topics.length >= 20) {

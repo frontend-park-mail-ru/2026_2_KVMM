@@ -386,7 +386,7 @@ export class ProfileEditor {
       <div class="profile-editor__interest-row">
         <ul class="profile-editor__interest-list">${tags}</ul>
         ${canAdd ? `<button class="profile-editor__interest-add" type="button" data-action="add-interest" aria-label="Добавить интерес"><img src="${interestPlusIcon}" width="21" height="21" alt=""></button>` : ""}
-        ${this.#isAddingInterest ? '<input class="profile-editor__interest-input" maxlength="64" autocomplete="off" placeholder="Новый интерес" aria-label="Новый интерес">' : ""}
+        ${this.#isAddingInterest ? '<input class="profile-editor__interest-input" maxlength="32" autocomplete="off" placeholder="Новый интерес" aria-label="Новый интерес">' : ""}
       </div>
       <p class="profile-editor__interest-note">${this.#interests.length >= 20 ? "Можно добавить не более 20 интересов." : ""}</p>
       <p class="profile-editor__interest-error" role="alert">${escapeHtml(this.#interestsError)}</p>
@@ -401,6 +401,8 @@ export class ProfileEditor {
     const name = rawName.trim();
     if (!name) {
       this.#interestsError = "Введите название интереса.";
+    } else if ([...name].length > 32) {
+      this.#interestsError = "Интерес должен быть не длиннее 32 символов.";
     } else if (this.#interests.some((interest) => interest.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
       this.#interestsError = "Такой интерес уже добавлен.";
     } else if (this.#interests.length >= 20) {
