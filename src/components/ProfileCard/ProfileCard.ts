@@ -49,6 +49,9 @@ function detailsTemplate({ bio }: ProfileCardData): string {
  */
 function interestsTemplate(data: ProfileCardData): string {
   const { interests = [] } = data;
+  if (interests.length === 0) {
+    return "";
+  }
   const tags = interests.map((interest) => `
     <li class="profile-card__interest">
       <span>${escapeHtml(interest.name)}</span>

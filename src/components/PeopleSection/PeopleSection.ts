@@ -69,7 +69,7 @@ function itemTemplate(person: ShortProfile, actions: PersonAction[]): string {
   return `
     <li class="people__item" data-uid="${escapeHtml(person.uid)}">
       <a class="people__person" href="/profile/${encodeURIComponent(person.uid)}" data-link draggable="false">
-        ${avatarTemplate("people", name, person.avatar_urls ?? "")}
+        ${avatarTemplate("people", name, person.avatar_url ?? person.avatar_urls ?? "")}
         <span class="people__name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
       </a>
       <span class="people__actions">${buttons}</span>
@@ -277,7 +277,7 @@ export class PeopleSection {
     this.#people.set(person.uid, person);
     people.remember(person.uid, {
       name: displayName(person),
-      avatarUrl: person.avatar_urls ?? "",
+      avatarUrl: person.avatar_url ?? person.avatar_urls ?? "",
     });
     this.#list.insertAdjacentHTML(
       position,

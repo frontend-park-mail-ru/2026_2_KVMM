@@ -123,6 +123,28 @@ export interface CommunitiesResponse {
   has_more: boolean;
 }
 
+/** Публичная страница подписчиков сообщества. */
+export interface CommunitySubscribersResponse {
+	profiles: ShortProfile[];
+	offset: number;
+	limit: number;
+	has_more: boolean;
+	community_uid: string;
+}
+
+/** Тематика сообщества. */
+export interface CommunityTopic {
+	uid: string;
+	name: string;
+	created_at: string;
+}
+
+/** Публичные тематики сообщества. */
+export interface CommunityTopicsResponse {
+	community_uid: string;
+	topics: CommunityTopic[];
+}
+
 /**
  * Краткий профиль человека в списках друзей: имя и текущая аватарка.
  */
@@ -418,6 +440,12 @@ export const api = {
     ),
   communitySubscriptions: (offset: number, limit: number) =>
     request<CommunitiesResponse>("GET", `/communities/subscriptions?offset=${offset}&limit=${limit}`, { cache: "no-store" }),
+  profileCommunitySubscriptions: (profileUid: string, offset: number, limit: number) =>
+    request<CommunitiesResponse>(
+      "GET",
+      `/communities/subscriptions/${encodeURIComponent(profileUid)}?offset=${offset}&limit=${limit}`,
+      { cache: "no-store" },
+    ),
   community: (uid: string) =>
     request<CommunityDetails>("GET", `/communities/${encodeURIComponent(uid)}`, { cache: "no-store" }),
   createCommunity: (name: string, bio: string) =>
@@ -439,6 +467,18 @@ export const api = {
       "GET", `/communities/${encodeURIComponent(uid)}/members?${params}`, { cache: "no-store" },
     );
   },
+  communitySubscribers: (uid: string, offset: number, limit: number = 20) =>
+    request<CommunitySubscribersResponse>(
+      "GET",
+      `/communities/${encodeURIComponent(uid)}/subscribers?offset=${offset}&limit=${limit}`,
+      { cache: "no-store" },
+    ),
+  communityTopics: (uid: string) =>
+    request<CommunityTopicsResponse>("GET", `/communities/${encodeURIComponent(uid)}/topics`, { cache: "no-store" }),
+  addCommunityTopic: (uid: string, name: string) =>
+    request<CommunityTopic>("POST", `/communities/${encodeURIComponent(uid)}/topics`, { body: { name } }),
+  deleteCommunityTopic: (uid: string, topicUid: string) =>
+    request<null>("DELETE", `/communities/${encodeURIComponent(uid)}/topics/${encodeURIComponent(topicUid)}`),
   setCommunityAdmin: (uid: string, profileUid: string, grant: boolean) =>
     request<unknown>(grant ? "POST" : "DELETE", `/communities/${encodeURIComponent(uid)}/admins`, {
       body: { profile_uid: profileUid },

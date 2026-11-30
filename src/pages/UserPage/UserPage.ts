@@ -14,6 +14,7 @@ import { AppLayout } from "../../components/AppLayout/AppLayout";
 import { PostList } from "../../components/PostList/PostList";
 import { confirmDialog } from "../../components/Dialog/Dialog";
 import { replaceProfileCard } from "../../components/ProfileCard/ProfileCard";
+import { bindProfileSubscriptions } from "./profileSubscriptions";
 
 const MESSAGES = {
   loading: "Загружаем страницу пользователя",
@@ -100,6 +101,11 @@ export class UserPage {
     main.insertAdjacentHTML("beforeend", "<section></section>");
     this.#card = main.lastElementChild as HTMLElement;
     this.#renderCard();
+    main.insertAdjacentHTML("beforeend", '<details class="profile-subscriptions"><summary>Сообщества пользователя</summary></details>');
+    bindProfileSubscriptions(
+      main.querySelector(".profile-subscriptions") as HTMLDetailsElement,
+      this.#profileUid,
+    );
     main.addEventListener("click", (event) => {
       const target = (event.target as Element).closest<HTMLElement>(
         ".profile-card [data-action]",
