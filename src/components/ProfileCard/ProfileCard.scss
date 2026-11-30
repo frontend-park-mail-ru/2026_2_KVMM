@@ -287,6 +287,27 @@
     }
   }
 
+  &__more {
+    display: inline-flex;
+    align-items: center;
+    margin-top: 4px;
+    padding: 0;
+    color: var(--color-text-secondary);
+    font: var(--font-body);
+
+    &:hover {
+      color: var(--color-text);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-primary);
+    }
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
   .button {
     width: auto;
     min-height: 44px;

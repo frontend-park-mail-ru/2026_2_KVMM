@@ -14,7 +14,7 @@ export function bindCommunitySubscribers(panel: HTMLDetailsElement, communityUID
   panel.insertAdjacentHTML("beforeend", `
     <p class="community__subscriber-status" role="status"></p>
     <ul class="community__subscriber-list"></ul>
-    <button class="button button_outline" type="button" hidden>Показать ещё</button>
+    <button class="community__subscriber-more" type="button" hidden>Показать ещё</button>
   `);
   const status = panel.querySelector<HTMLElement>(".community__subscriber-status")!;
   const list = panel.querySelector<HTMLUListElement>(".community__subscriber-list")!;

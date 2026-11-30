@@ -12,7 +12,7 @@ export function bindProfileSubscriptions(panel: HTMLDetailsElement, profileUID: 
   panel.insertAdjacentHTML("beforeend", `
     <p class="profile-subscriptions__status" role="status"></p>
     <ul class="profile-subscriptions__list"></ul>
-    <button class="button button_outline" type="button" hidden>Показать ещё</button>
+    <button class="profile-subscriptions__more" type="button" hidden>Показать ещё</button>
   `);
   const status = panel.querySelector<HTMLElement>(".profile-subscriptions__status")!;
   const list = panel.querySelector<HTMLUListElement>(".profile-subscriptions__list")!;
@@ -49,7 +49,7 @@ export function bindProfileSubscriptions(panel: HTMLDetailsElement, profileUID: 
       </li>
     `).join(""));
     offset += communities.length;
-    status.textContent = offset ? "" : "Пользователь пока не подписан на сообщества.";
+    status.textContent = offset ? "" : "Пользователь пока не подписан на сообщества";
     more.textContent = "Показать ещё";
     more.hidden = !hasMore;
   };

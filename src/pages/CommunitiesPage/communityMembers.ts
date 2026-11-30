@@ -90,7 +90,7 @@ export function bindCommunityMembers(
       return;
     }
     button.closest("li")?.remove();
-    adminStatus.textContent = "Права администратора сняты.";
+    adminStatus.textContent = "";
   }
 
   /**
