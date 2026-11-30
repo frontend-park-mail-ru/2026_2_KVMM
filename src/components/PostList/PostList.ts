@@ -137,11 +137,20 @@ export class PostList {
   }
 
   /**
-   * Перерисовывает изменённый пост на его месте.
+   * Перерисовывает изменённый пост и зависимые от него превью репостов.
+   * Обновлённый пост сохраняется в кэше родителей до перерисовки, поэтому
+   * вложенные репосты используют его актуальную версию.
    * @param post Пост из ответа бэка.
    */
   replace(post: PostData): void {
-    this.#posts.get(post.uid)?.update(this.#withAuthorAvatar(post));
+    const updated = this.#withAuthorAvatar(post);
+    this.#parents.set(updated.uid, updated);
+    this.#posts.get(updated.uid)?.update(updated);
+    this.#posts.forEach((item, uid) => {
+      if (uid !== updated.uid) {
+        item.refreshRepostPreview();
+      }
+    });
   }
 
   /**
