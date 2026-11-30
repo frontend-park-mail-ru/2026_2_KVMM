@@ -87,6 +87,11 @@ function authorPath(post: PostData): string {
     : `/profile/${encodeURIComponent(uid)}`;
 }
 
+/**
+ * Формирует шапку публикации с автором, аватаром и временем создания.
+ * @param post Публикация, для которой строится шапка.
+ * @returns Безопасная HTML-разметка автора.
+ */
 function authorTemplate(post: PostData): string {
   const { author } = post;
   const authorName = author.name;
@@ -103,6 +108,13 @@ function authorTemplate(post: PostData): string {
     : `<div class="post__profile">${authorBlock}</div>`;
 }
 
+/**
+ * Формирует экранированный текст и вложения публикации.
+ * @param post Данные публикации.
+ * @param post.post_text Текст публикации.
+ * @param post.media_urls Адреса вложений публикации.
+ * @returns HTML-разметка содержимого публикации.
+ */
 function bodyTemplate({ post_text: text, media_urls: media = [] }: PostData): string {
   const visual = media.filter((path) => mediaKind(path) !== "file");
   const files = media.filter((path) => mediaKind(path) === "file");
@@ -113,7 +125,13 @@ function bodyTemplate({ post_text: text, media_urls: media = [] }: PostData): st
   `;
 }
 
-// repostPreviewTemplate строит вложенную цепочку исходных публикаций репоста.
+/**
+ * Строит вложенную цепочку исходных публикаций репоста без зацикливания.
+ * @param repostFrom UUID исходной публикации.
+ * @param repostSource Функция получения публикации по UUID.
+ * @param visited Уже обработанные UUID публикаций.
+ * @returns HTML-разметка цепочки репостов.
+ */
 function repostPreviewTemplate(
   repostFrom: string,
   repostSource: ((uid: string) => PostData | undefined) | undefined,
@@ -130,6 +148,13 @@ function repostPreviewTemplate(
   return `${authorTemplate(original)}${bodyTemplate(original)}${parent}`;
 }
 
+/**
+ * Формирует карточку публикации с действиями пользователя.
+ * @param post Публикация для отображения.
+ * @param canEdit Может ли текущий пользователь редактировать публикацию.
+ * @param repostSource Функция получения исходных публикаций репоста.
+ * @returns Безопасная HTML-разметка карточки.
+ */
 function template(
   post: PostData,
   canEdit: boolean,

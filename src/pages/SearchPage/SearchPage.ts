@@ -9,6 +9,14 @@ import { readSearch, searchPath } from "../../modules/search";
 import { user } from "../../modules/user";
 import { communityAvatar, communityPath, returnToLogin } from "../CommunitiesPage/communityView";
 
+/**
+ * Формирует безопасную строку выдачи поиска.
+ * @param href Адрес страницы результата.
+ * @param avatar HTML-разметка аватара.
+ * @param title Основной текст результата.
+ * @param description Дополнительное описание.
+ * @returns HTML-разметка строки выдачи.
+ */
 function resultRow(href: string, avatar: string, title: string, description: string): string {
   return `
     <li class="search-results__item">
@@ -23,6 +31,11 @@ function resultRow(href: string, avatar: string, title: string, description: str
   `;
 }
 
+/**
+ * Формирует строку выдачи для профиля пользователя.
+ * @param person Краткие данные профиля.
+ * @returns HTML-разметка результата поиска.
+ */
 function personRow(person: ShortProfile): string {
   const name = displayName(person);
   return resultRow(
@@ -33,6 +46,11 @@ function personRow(person: ShortProfile): string {
   );
 }
 
+/**
+ * Формирует строку выдачи для сообщества.
+ * @param community Данные сообщества.
+ * @returns HTML-разметка результата поиска.
+ */
 function communityRow(community: Community): string {
   return resultRow(
     communityPath(community.uid),

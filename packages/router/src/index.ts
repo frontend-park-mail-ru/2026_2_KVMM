@@ -38,6 +38,10 @@ const PARAM = /^:(\w+)$/;
 const ID_PATTERN = /^[1-9]\d{0,15}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
+/**
+ * Возвращает полный внутренний адрес текущей страницы.
+ * @returns Путь, query-параметры и hash текущей страницы.
+ */
 function currentURL(): string {
   const { pathname, search, hash } = window.location;
   return pathname + search + hash;

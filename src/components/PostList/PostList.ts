@@ -200,7 +200,7 @@ export class PostList {
     data.parents?.forEach((parent) => this.#parents.set(parent.uid, parent));
     const firstKnown = data.posts.findIndex((post) => this.#posts.has(post.uid));
     const newest = this.#newestTimestamp;
-    // Порядок первой страницы точнее времени, если в ней есть знакомый пост.
+    /* Порядок первой страницы точнее времени, если в ней есть знакомый пост. */
     this.#fresh =
       firstKnown >= 0
         ? data.posts.slice(0, firstKnown)

@@ -15,6 +15,10 @@ let profileUid: string | undefined;
 let pendingRequest: AbortController | undefined;
 const listeners = new Set<() => void>();
 
+/**
+ * Обновляет снимок настроек публикаций и уведомляет подписчиков при изменении.
+ * @param next Новый снимок настроек.
+ */
 function setRuntime(next: typeof DEFAULT_RUNTIME): void {
   if (
     runtime.maxTextLength === next.maxTextLength &&

@@ -16,6 +16,11 @@ import { bindCommunityMembers } from "./communityMembers";
 
 const formatCount = new Intl.NumberFormat("ru-RU");
 
+/**
+ * Формирует безопасную карточку сообщества и доступные текущему пользователю действия.
+ * @param community Подробные данные сообщества.
+ * @returns HTML-разметка страницы сообщества.
+ */
 function communityTemplate(community: CommunityDetails): string {
   const { community_name: name, bio, subscribers_count: count, is_subscribed: subscribed } = community;
   const description = bio.trim()

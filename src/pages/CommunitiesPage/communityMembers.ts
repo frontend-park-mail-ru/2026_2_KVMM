@@ -4,6 +4,11 @@ import { serverErrorMessage } from "../../modules/errors";
 import { displayName } from "../../modules/profileName";
 import { user } from "../../modules/user";
 
+/**
+ * Создаёт ссылку на профиль участника сообщества.
+ * @param member Участник сообщества.
+ * @returns Ссылка на страницу профиля.
+ */
 function profileLink(member: CommunityMember): HTMLAnchorElement {
   const link = document.createElement("a");
   link.href = member.uid === user.profile?.uid ? "/profile" : `/profile/${encodeURIComponent(member.uid)}`;
@@ -12,6 +17,12 @@ function profileLink(member: CommunityMember): HTMLAnchorElement {
   return link;
 }
 
+/**
+ * Создаёт базовую строку участника для списка управления администраторами.
+ * @param member Участник сообщества.
+ * @param description Подпись с ролью участника.
+ * @returns Элемент строки списка.
+ */
 function memberRow(member: CommunityMember, description: string): HTMLLIElement {
   const row = document.createElement("li");
   const profile = document.createElement("div");
@@ -57,6 +68,12 @@ export function bindCommunityMembers(
   let adminLoaded = false;
   let requestID = 0;
 
+  /**
+   * Отзывает у участника права администратора.
+   * @param member Администратор, у которого отзываются права.
+   * @param button Кнопка запуска действия.
+   * @returns Завершается после обработки ответа сервера.
+   */
   async function revoke(member: CommunityMember, button: HTMLButtonElement): Promise<void> {
     button.disabled = true;
     const response = await api.setCommunityAdmin(community.uid, member.uid, false);
@@ -76,6 +93,11 @@ export function bindCommunityMembers(
     adminStatus.textContent = "Права администратора сняты.";
   }
 
+  /**
+   * Отрисовывает администратора сообщества с кнопкой отзыва прав.
+   * @param member Администратор сообщества.
+   * @returns Элемент строки списка.
+   */
   function renderAdmin(member: CommunityMember): HTMLLIElement {
     const row = memberRow(member, `@${member.nickname} · Администратор`);
     const button = document.createElement("button");
@@ -87,6 +109,11 @@ export function bindCommunityMembers(
     return row;
   }
 
+  /**
+   * Загружает очередную страницу назначенных администраторов.
+   * @param reset Нужно ли очистить уже загруженный список.
+   * @returns Завершается после обработки ответа сервера.
+   */
   async function loadAdmins(reset: boolean = false): Promise<void> {
     if (reset) {
       adminOffset = 0;
@@ -113,6 +140,12 @@ export function bindCommunityMembers(
     more.hidden = !hasMore;
   }
 
+  /**
+   * Назначает подписчика администратором сообщества.
+   * @param member Подписчик-кандидат.
+   * @param button Кнопка запуска действия.
+   * @returns Завершается после обработки ответа сервера.
+   */
   async function grant(member: CommunityMember, button: HTMLButtonElement): Promise<void> {
     button.disabled = true;
     const response = await api.setCommunityAdmin(community.uid, member.uid, true);
@@ -132,6 +165,11 @@ export function bindCommunityMembers(
     await loadAdmins(true);
   }
 
+  /**
+   * Отрисовывает найденного по никнейму подписчика.
+   * @param member Найденный участник сообщества.
+   * @returns Элемент строки списка кандидатов.
+   */
   function renderCandidate(member: CommunityMember): HTMLLIElement {
     const role = member.role === "owner" ? "Владелец" : member.role === "admin" ? "Уже администратор" : "Подписчик";
     const row = memberRow(member, `@${member.nickname} · ${role}`);
@@ -146,6 +184,10 @@ export function bindCommunityMembers(
     return row;
   }
 
+  /**
+   * Ищет подписчиков по никнейму для назначения администратором.
+   * @returns Завершается после отображения результатов поиска.
+   */
   async function searchCandidates(): Promise<void> {
     const nickname = field.value.trim();
     candidates.replaceChildren();

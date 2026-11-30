@@ -35,6 +35,11 @@ export function bindCommunitySuggestions(
   let loading = false;
   let moderating = false;
 
+  /**
+   * Загружает страницу предложенных публикаций.
+   * @param reset Нужно ли начать список с первой страницы.
+   * @returns Завершается после обработки ответа сервера.
+   */
   async function load(reset = false): Promise<void> {
     if (loading || moderating) {
       return;
@@ -87,6 +92,13 @@ export function bindCommunitySuggestions(
     status.textContent = list.children.length ? "" : "Предложений пока нет.";
   }
 
+  /**
+   * Одобряет или отклоняет предложенную публикацию.
+   * @param row Строка публикации в очереди.
+   * @param uid UUID предложенной публикации.
+   * @param approve Нужно ли опубликовать предложение.
+   * @returns Завершается после обработки решения модератора.
+   */
   async function moderate(row: HTMLElement, uid: string, approve: boolean): Promise<void> {
     if (moderating || loading) {
       return;
