@@ -29,9 +29,13 @@
   &__discovery {
     display: grid;
     gap: 12px;
+    min-width: 0;
   }
 
   &__discovery-card {
+    width: 100%;
+    min-width: 0;
+    overflow: hidden;
     padding: 16px;
     border-radius: var(--radius-card);
     background: var(--color-surface);
@@ -44,6 +48,8 @@
     ul {
       display: grid;
       gap: 0;
+      width: 100%;
+      min-width: 0;
       margin: 12px 0 0;
       padding: 0;
       list-style: none;
@@ -53,7 +59,11 @@
       display: flex;
       align-items: center;
       gap: 8px;
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
       min-height: 42px;
+      overflow: hidden;
       color: var(--color-text);
 
       &:hover {
@@ -61,6 +71,8 @@
       }
 
       > span:last-child {
+        flex: 1 1 auto;
+        min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -69,6 +81,11 @@
 
     li + li {
       border-top: 1px solid var(--color-field);
+    }
+
+    li {
+      min-width: 0;
+      overflow: hidden;
     }
 
     h2 {

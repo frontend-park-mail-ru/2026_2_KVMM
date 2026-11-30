@@ -1,5 +1,12 @@
 import { escapeHtml, formatBirthday } from "@nexly/utils";
 import { avatarTemplate, keepAvatar } from "../../modules/avatar";
+import type { ProfileInterest } from "../../modules/api";
+import cityIcon from "./icons/city.svg";
+import educationIcon from "./icons/education.svg";
+import birthdayIcon from "./icons/birthday.svg";
+import phoneIcon from "./icons/phone.svg";
+import emailIcon from "./icons/email.svg";
+import workIcon from "./icons/work.svg";
 
 /**
  * Данные карточки профиля. name = null — имя ещё загружается, avatarPath = null — ещё неизвестно, есть ли аватарка. actions — готовая разметка кнопок справа.
@@ -15,6 +22,9 @@ export interface ProfileCardData {
   nickname?: string;
   email?: string;
   phone_number?: string;
+  interests?: ProfileInterest[];
+  /** Место для действий: у владельца — иконка сверху, у другого профиля — отдельная строка. */
+  actionPlacement?: "header" | "below";
   actions: string;
 }
 
@@ -41,6 +51,29 @@ function detailsTemplate({ bio }: ProfileCardData): string {
 }
 
 /**
+ * Раздел с публичными интересами и контролами владельца профиля.
+ * @param data Данные карточки профиля.
+ * @returns Разметка раздела интересов.
+ */
+function interestsTemplate(data: ProfileCardData): string {
+  const { interests = [] } = data;
+  if (interests.length === 0) {
+    return "";
+  }
+  const tags = interests.map((interest) => `
+    <li class="profile-card__interest">
+      <span>${escapeHtml(interest.name)}</span>
+    </li>
+  `).join("");
+  return `
+    <div class="profile-card__interests">
+      <span>Интересы:</span>
+      <ul class="profile-card__interest-list">${tags}</ul>
+    </div>
+  `;
+}
+
+/**
  * Карточка профиля: аватар, имя, кнопки, «О себе» и дата рождения. Используется и на своей, и на чужой странице.
  * @param data Данные карточки.
  * @returns Разметка карточки, данные с бэка экранированы.
@@ -48,12 +81,15 @@ function detailsTemplate({ bio }: ProfileCardData): string {
 export function profileCardTemplate(data: ProfileCardData): string {
   const { name, avatarPath, actions } = data;
   const facts = [
-    ["Город", data.city],
-    ["Образование", data.education],
-    ["Дата рождения", data.birthday ? formatBirthday(data.birthday) : ""],
-    ["Место работы", data.workplace],
-  ].filter(([, value]) => value?.trim());
-  const contacts = [data.phone_number, data.email].filter(Boolean);
+    [cityIcon, "Город", data.city],
+    [educationIcon, "Образование", data.education],
+    [birthdayIcon, "Дата рождения", data.birthday ? formatBirthday(data.birthday) : ""],
+    [workIcon, "Место работы", data.workplace],
+  ].filter(([, , value]) => value?.trim());
+  const contacts = [
+    [phoneIcon, "Телефон", data.phone_number],
+    [emailIcon, "Email", data.email],
+  ].filter(([, , value]) => value?.trim());
   const title = name
     ? `<h1 class="profile-card__name" title="${escapeHtml(name)}">${escapeHtml(name)}</h1>`
     : `<h1 class="profile-card__name profile-card__name_loading">${LOADING_NAME}</h1>`;
@@ -65,16 +101,17 @@ export function profileCardTemplate(data: ProfileCardData): string {
           ${title}
           ${data.nickname ? `<p class="profile-card__nickname">@${escapeHtml(data.nickname)}</p>` : ""}
           <div class="profile-card__facts">
-            ${facts.map(([label, value]) => `<span title="${label}"><span class="profile-card__fact-label">${label} </span>${escapeHtml(value ?? "")}</span>`).join("")}
+            ${facts.map(([icon, label, value]) => `<span class="profile-card__fact" title="${label}">${icon ? `<img src="${icon}" alt="" aria-hidden="true">` : ""}<span>${escapeHtml(value ?? "")}</span></span>`).join("")}
           </div>
           <div class="profile-card__contacts">
-            ${contacts.map((value) => `<span>${escapeHtml(value ?? "")}</span>`).join("")}
+            ${contacts.map(([icon, label, value]) => `<span title="${label}"><img src="${icon}" alt="" aria-hidden="true">${escapeHtml(value ?? "")}</span>`).join("")}
           </div>
         </div>
-        <div class="profile-card__actions">${actions}</div>
+        ${actions && data.actionPlacement === "header" ? `<div class="profile-card__actions profile-card__actions_header">${actions}</div>` : ""}
       </div>
+      ${actions && data.actionPlacement !== "header" ? `<div class="profile-card__actions profile-card__actions_below">${actions}</div>` : ""}
       ${detailsTemplate(data)}
-      <div class="profile-card__interests"><span>Интересы</span><p>Интересы пока недоступны</p></div>
+      ${interestsTemplate(data)}
     </section>
   `;
 }

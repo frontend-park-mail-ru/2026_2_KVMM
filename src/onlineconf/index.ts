@@ -9,6 +9,12 @@ const KIND_LABEL: Record<Entry["kind"], string> = {
   flag: "Фича-флаг",
 };
 
+/**
+ * Создаёт интерактивную строку таблицы ключей OnlineConf.
+ * @param entry Конфигурационный ключ или фича-флаг.
+ * @param openEditor Открывает редактор выбранного ключа.
+ * @returns Строка таблицы.
+ */
 function createEntryRow(entry: Entry, openEditor: (entry: Entry) => void): HTMLTableRowElement {
   const row = document.createElement("tr");
   row.className = "onlineconf__entry";

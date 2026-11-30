@@ -5,6 +5,12 @@ import { element, showMessage, UUID_FORMAT } from "./form";
 
 const DATE_FORMAT = new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" });
 
+/**
+ * Создаёт строку списка администратора OnlineConf.
+ * @param admin Данные администратора.
+ * @param onRevoke Действие отзыва прав по нажатию кнопки.
+ * @returns Элемент строки списка.
+ */
 function renderAdmin(
   admin: OnlineConfAdmin,
   onRevoke: (button: HTMLButtonElement) => void,
@@ -39,6 +45,12 @@ function renderAdmin(
   return row;
 }
 
+/**
+ * Преобразует ошибку изменения прав в понятное пользователю сообщение.
+ * @param cause Причина сбоя запроса.
+ * @param fallback Текст для неизвестной ошибки.
+ * @returns Сообщение для вывода в интерфейсе.
+ */
 function mutationError(cause: unknown, fallback: string): string {
   if (!(cause instanceof OnlineConfHttpError)) {
     return cause instanceof Error ? cause.message : fallback;

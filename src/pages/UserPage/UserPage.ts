@@ -1,5 +1,5 @@
 import { api } from "../../modules/api";
-import type { ApiResult, Profile } from "../../modules/api";
+import type { ApiResult, Profile, ProfileInterest } from "../../modules/api";
 import type { Router, RouteParams } from "@nexly/router";
 import { user } from "../../modules/user";
 import { people } from "../../modules/people";
@@ -14,6 +14,8 @@ import { AppLayout } from "../../components/AppLayout/AppLayout";
 import { PostList } from "../../components/PostList/PostList";
 import { confirmDialog } from "../../components/Dialog/Dialog";
 import { replaceProfileCard } from "../../components/ProfileCard/ProfileCard";
+import { bindProfileSubscriptions } from "./profileSubscriptions";
+import messageIcon from "../../components/ProfileCard/icons/message.svg";
 
 const MESSAGES = {
   loading: "Загружаем страницу пользователя",
@@ -46,7 +48,7 @@ const ACTIONS: Record<RelationStatus, string> = {
   friend: button("remove", "Удалить из друзей", " button_alert"),
 };
 
-const WRITE_BUTTON = button("write", "Написать");
+const WRITE_BUTTON = `<button class="button button_pill" type="button" data-action="write"><img src="${messageIcon}" alt="">Написать сообщение</button>`;
 
 const NEXT_RELATION: Record<string, RelationStatus> = {
   add: "sent",
@@ -67,6 +69,7 @@ export class UserPage {
   #list!: PostList;
   #name: string | null = null;
   #avatarPath: string | null = null;
+  #interests: ProfileInterest[] = [];
   #details: Partial<Pick<Profile, "bio" | "birthday" | "city" | "education" | "workplace" | "nickname" | "email" | "phone_number">> = {};
   #relation: RelationStatus | null = null;
   #error = "";
@@ -99,6 +102,11 @@ export class UserPage {
     main.insertAdjacentHTML("beforeend", "<section></section>");
     this.#card = main.lastElementChild as HTMLElement;
     this.#renderCard();
+    main.insertAdjacentHTML("beforeend", '<details class="profile-subscriptions"><summary>Сообщества пользователя</summary></details>');
+    bindProfileSubscriptions(
+      main.querySelector(".profile-subscriptions") as HTMLDetailsElement,
+      this.#profileUid,
+    );
     main.addEventListener("click", (event) => {
       const target = (event.target as Element).closest<HTMLElement>(
         ".profile-card [data-action]",
@@ -125,6 +133,7 @@ export class UserPage {
     this.#list.render();
     this.#loadProfile();
     this.#loadRelation();
+    this.#loadInterests();
   }
 
   /**
@@ -148,12 +157,14 @@ export class UserPage {
    */
   #renderCard(): void {
     const buttons =
-      (this.#relation ? ACTIONS[this.#relation] : "") + WRITE_BUTTON;
+      WRITE_BUTTON + (this.#relation ? ACTIONS[this.#relation] : "");
     const error = `<p class="profile-card__error" role="alert">${escapeHtml(this.#error)}</p>`;
     this.#card = replaceProfileCard(this.#card, {
       name: this.#name,
       avatarPath: this.#avatarPath,
+      interests: this.#interests,
       ...this.#details,
+      actionPlacement: "below",
       actions: this.#isMissing ? "" : buttons + error,
     });
   }
@@ -234,6 +245,22 @@ export class UserPage {
       true,
       true,
     );
+  }
+
+  /** Загружает публичный список интересов владельца страницы. */
+  async #loadInterests(): Promise<void> {
+    const response = await api.profileInterests(this.#profileUid);
+    if (this.#isDestroyed) {
+      return;
+    }
+    if (response.status === 401) {
+      this.#goToLogin();
+      return;
+    }
+    if (response.status === 200 && Array.isArray(response.data?.interests)) {
+      this.#interests = response.data.interests;
+      this.#renderCard();
+    }
   }
 
   /**

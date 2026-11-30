@@ -49,6 +49,7 @@ export interface Post {
   created_at: string;
   comments_count: number;
   reposts_count: number;
+  is_reposted_by_me: boolean;
   likes_count: number;
   is_liked_by_me: boolean;
   media_count: number;
@@ -87,6 +88,10 @@ export interface RepostResponse {
   parents?: Post[] | null;
 }
 
+export interface RemoveRepostResponse {
+  repost_uid: string;
+}
+
 /**
  * Страница постов одного пользователя.
  */
@@ -107,6 +112,7 @@ export interface Community {
 /** Сообщество с правами текущего пользователя. */
 export interface CommunityDetails extends Community {
   can_edit: boolean;
+  can_moderate_posts: boolean;
   can_delete: boolean;
 }
 
@@ -118,6 +124,28 @@ export interface CommunitiesResponse {
   has_more: boolean;
 }
 
+/** Публичная страница подписчиков сообщества. */
+export interface CommunitySubscribersResponse {
+	profiles: ShortProfile[];
+	offset: number;
+	limit: number;
+	has_more: boolean;
+	community_uid: string;
+}
+
+/** Тематика сообщества. */
+export interface CommunityTopic {
+	uid: string;
+	name: string;
+	created_at: string;
+}
+
+/** Публичные тематики сообщества. */
+export interface CommunityTopicsResponse {
+	community_uid: string;
+	topics: CommunityTopic[];
+}
+
 /**
  * Краткий профиль человека в списках друзей: имя и текущая аватарка.
  */
@@ -127,11 +155,18 @@ export interface ShortProfile {
   profile_name?: string;
   surname?: string;
   patronymic?: string;
+  avatar_url?: string;
   avatar_urls?: string;
 }
 
 export interface CommunityMember extends ShortProfile {
   role: "owner" | "admin" | "moderator" | "member";
+}
+
+/** Страница назначенных администраторов сообщества, без владельца. */
+export interface CommunityAdminsResponse {
+  admins: CommunityMember[];
+  has_more: boolean;
 }
 
 /**
@@ -268,6 +303,17 @@ export interface Avatar {
   created_at: string;
 }
 
+/** Интерес пользователя из публичного профиля. */
+export interface ProfileInterest {
+  uid: string;
+  name: string;
+}
+
+/** Список интересов одного пользователя. */
+export interface ProfileInterestsResponse {
+  interests: ProfileInterest[];
+}
+
 interface RequestOptions {
   body?: unknown;
   csrf?: boolean;
@@ -401,6 +447,12 @@ export const api = {
     ),
   communitySubscriptions: (offset: number, limit: number) =>
     request<CommunitiesResponse>("GET", `/communities/subscriptions?offset=${offset}&limit=${limit}`, { cache: "no-store" }),
+  profileCommunitySubscriptions: (profileUid: string, offset: number, limit: number) =>
+    request<CommunitiesResponse>(
+      "GET",
+      `/communities/subscriptions/${encodeURIComponent(profileUid)}?offset=${offset}&limit=${limit}`,
+      { cache: "no-store" },
+    ),
   community: (uid: string) =>
     request<CommunityDetails>("GET", `/communities/${encodeURIComponent(uid)}`, { cache: "no-store" }),
   createCommunity: (name: string, bio: string) =>
@@ -422,10 +474,28 @@ export const api = {
       "GET", `/communities/${encodeURIComponent(uid)}/members?${params}`, { cache: "no-store" },
     );
   },
+  communitySubscribers: (uid: string, offset: number, limit: number = 20) =>
+    request<CommunitySubscribersResponse>(
+      "GET",
+      `/communities/${encodeURIComponent(uid)}/subscribers?offset=${offset}&limit=${limit}`,
+      { cache: "no-store" },
+    ),
+  communityTopics: (uid: string) =>
+    request<CommunityTopicsResponse>("GET", `/communities/${encodeURIComponent(uid)}/topics`, { cache: "no-store" }),
+  addCommunityTopic: (uid: string, name: string) =>
+    request<CommunityTopic>("POST", `/communities/${encodeURIComponent(uid)}/topics`, { body: { name } }),
+  deleteCommunityTopic: (uid: string, topicUid: string) =>
+    request<null>("DELETE", `/communities/${encodeURIComponent(uid)}/topics/${encodeURIComponent(topicUid)}`),
   setCommunityAdmin: (uid: string, profileUid: string, grant: boolean) =>
     request<unknown>(grant ? "POST" : "DELETE", `/communities/${encodeURIComponent(uid)}/admins`, {
       body: { profile_uid: profileUid },
     }),
+  communityAdmins: (uid: string, offset: number, limit: number = 20) =>
+    request<CommunityAdminsResponse>(
+      "GET",
+      `/communities/${encodeURIComponent(uid)}/admins?offset=${offset}&limit=${limit}`,
+      { cache: "no-store" },
+    ),
   communityPosts: (uid: string, cursor: string, limit: number) => {
     const params = postPageQuery(cursor, limit);
     params.set("community_uid", uid);
@@ -450,6 +520,10 @@ export const api = {
   },
   repost: (postUid: string) =>
     request<RepostResponse>("POST", "/posts/repost", { body: { repost_from: postUid } }),
+  removeRepost: (postUid: string) => {
+    const params = new URLSearchParams({ repost_from: postUid });
+    return request<RemoveRepostResponse>("DELETE", `/posts/repost?${params}`);
+  },
   saveCommunityPost: (communityUid: string, text: string, postUid?: string) =>
     request<Post>(postUid ? "PATCH" : "POST", postUid ? "/community-posts/update" : "/community-posts/create", {
       body: { community_uid: communityUid, post_uid: postUid, post_text: text },
@@ -503,13 +577,27 @@ export const api = {
       "GET",
       `/profiles/find?uid=${encodeURIComponent(profileUid)}`,
     ),
+  profileInterests: (profileUid: string) =>
+    request<ProfileInterestsResponse>(
+      "GET",
+      `/profiles/${encodeURIComponent(profileUid)}/interests`,
+      { cache: "no-store" },
+    ),
+  addProfileInterest: (name: string) =>
+    request<ProfileInterest>("POST", "/profile/interests", { body: { name } }),
+  deleteProfileInterest: (interestUid: string) =>
+    request<null>("DELETE", `/profile/interests/${encodeURIComponent(interestUid)}`),
   userPosts: (profileUid: string, cursor: string, limit: number) =>
     request<UserPostsResponse>(
       "GET",
       `/posts/user?${postPageQuery(cursor, limit, profileUid)}`,
     ),
   postsRuntime: (signal: AbortSignal) =>
-    request<{ max_text_length: number; likes_enabled: boolean } & Record<string, unknown>>(
+    request<{
+      max_text_length: number;
+      likes_enabled: boolean;
+      "frontend.setting"?: boolean;
+    }>(
       "GET", "/posts/runtime", { cache: "no-store", signal },
     ),
   createPost: (text: string) =>
