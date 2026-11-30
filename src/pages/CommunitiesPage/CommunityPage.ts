@@ -12,6 +12,7 @@ import { postTextLength } from "../../modules/validation";
 import { communityAvatar, communityPath, returnToLogin } from "./communityView";
 import { bindCommunitySubscribers } from "./communitySubscribers";
 import { bindCommunitySuggestions } from "./communitySuggestions";
+import { bindCommunityMembers } from "./communityMembers";
 
 const formatCount = new Intl.NumberFormat("ru-RU");
 
@@ -45,8 +46,9 @@ function communityTemplate(community: CommunityDetails): string {
     <div class="community__topics" hidden><span>Тематики:</span><ul></ul></div>
     <p class="community__action-error" role="alert"></p>
     <details class="community__subscribers"><summary>Подписчики</summary></details>
-    ${community.can_edit ? '<details class="community__suggestions"><summary>Предложенные посты</summary></details>' : ""}
-    ${subscribed && !community.can_edit ? '<p class="community__meta community__suggestion-status" role="status"></p>' : ""}
+    ${community.can_delete ? '<details class="community__members"><summary>Управление администраторами</summary></details>' : ""}
+    ${community.can_moderate_posts ? '<details class="community__suggestions"><summary>Предложенные посты</summary></details>' : ""}
+    ${subscribed && !community.can_moderate_posts ? '<p class="community__meta community__suggestion-status" role="status"></p>' : ""}
   `;
 }
 
@@ -123,17 +125,22 @@ export class CommunityPage {
     if (subscribers) {
       bindCommunitySubscribers(subscribers, data.uid);
     }
+    const members = main.querySelector<HTMLDetailsElement>(".community__members");
+    if (members) {
+      bindCommunityMembers(members, data, () => returnToLogin(this.#router));
+    }
     void this.#loadTopics(main, data.uid);
     const suggestions = main.querySelector<HTMLDetailsElement>(".community__suggestions");
     if (suggestions) {
       bindCommunitySuggestions(suggestions, data.uid, (post) => this.#posts?.prepend(post), () => returnToLogin(this.#router));
     }
-    const canSuggest = data.is_subscribed && !data.can_edit;
-    if (data.can_edit || canSuggest) {
+    const canModeratePosts = data.can_moderate_posts === true;
+    const canSuggest = data.is_subscribed && !canModeratePosts;
+    if (canModeratePosts || canSuggest) {
       this.#suggestionStatus = main.querySelector<HTMLElement>(".community__suggestion-status") ?? undefined;
       this.#editor = new PostEditor(main, {
         onSubmit: (text, post) => void this.#savePost(text, post, canSuggest),
-        onDelete: data.can_edit ? (post) => void this.#deletePost(post) : undefined,
+        onDelete: canModeratePosts ? (post) => void this.#deletePost(post) : undefined,
         createLabel: canSuggest ? "Предложить пост" : undefined,
         submitLabel: canSuggest ? "Отправить на модерацию" : undefined,
       });
@@ -141,8 +148,8 @@ export class CommunityPage {
     }
     this.#posts = new PostList(main, {
       load: (cursor, limit) => api.communityPosts(data.uid, cursor, limit),
-      canEdit: (post) => Boolean(data.can_edit && post.author_community_uid === data.uid),
-      onEdit: data.can_edit ? (post) => this.#editor?.edit(post) : undefined,
+      canEdit: (post) => Boolean(canModeratePosts && post.author_community_uid === data.uid),
+      onEdit: canModeratePosts ? (post) => this.#editor?.edit(post) : undefined,
       messages: {
         loading: "Загружаем публикации",
         empty: "В сообществе пока нет публикаций",

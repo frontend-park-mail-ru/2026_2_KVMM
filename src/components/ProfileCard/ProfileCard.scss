@@ -5,11 +5,10 @@
 
   &__main {
     display: grid;
-    grid-template-columns: 150px minmax(0, 1fr) auto;
-    column-gap: 24px;
+    grid-template-columns: 172px minmax(0, 1fr) auto;
+    column-gap: 26px;
     align-items: start;
-    min-height: 132px;
-    padding: 24px 24px 12px;
+    padding: 28px 28px 8px;
   }
 
   &__avatar {
@@ -18,8 +17,8 @@
     align-items: center;
     justify-content: center;
     justify-self: center;
-    width: 150px;
-    height: 150px;
+    width: 172px;
+    height: 172px;
     overflow: hidden;
     border-radius: var(--radius-round);
     background: var(--color-avatar);
@@ -45,7 +44,7 @@
     margin: 0;
     overflow: hidden;
     color: var(--color-text);
-    font: 600 28px/1.2 "Inter", Arial, sans-serif;
+    font: 600 36px/1.16 "Inter", Arial, sans-serif;
     text-align: left;
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
@@ -61,7 +60,7 @@
   &__identity {
     min-width: 0;
     display: grid;
-    gap: 6px;
+    gap: 7px;
     overflow-wrap: anywhere;
   }
 
@@ -71,31 +70,107 @@
     font: var(--font-caption);
   }
 
-  &__facts,
+  &__facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 0;
+    font: 18px/1.3 "Inter", Arial, sans-serif;
+  }
+
+  &__fact {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 25px;
+    padding: 0 12px;
+
+    &:first-child {
+      padding-left: 0;
+    }
+
+    &:not(:last-child) {
+      border-right: 1px solid var(--color-text-secondary);
+    }
+
+    img {
+      width: 20px;
+      max-height: 20px;
+      object-fit: contain;
+    }
+  }
+
   &__contacts {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 14px;
-    font: var(--font-caption);
-  }
+    gap: 8px;
+    margin-top: 2px;
+    font: 18px/1.25 "Inter", Arial, sans-serif;
 
-  &__fact-label {
-    color: var(--color-text-secondary);
-  }
+    span {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      min-height: 35px;
+      padding: 4px 12px;
+      border-radius: var(--radius-pill);
+      background: var(--color-field);
+    }
 
-  &__contacts span {
-    padding: 3px 8px;
-    border-radius: var(--radius-pill);
-    background: var(--color-field);
+    img {
+      width: 21px;
+      height: 21px;
+      object-fit: contain;
+    }
   }
 
   &__actions {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    justify-self: end;
-    gap: 8px;
     min-width: 0;
+
+    &_header {
+      justify-self: end;
+    }
+
+    &_below {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 46px;
+      padding: 0 28px 12px;
+
+      .button[data-action="write"] {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        margin-right: auto;
+      }
+
+      .button[data-action="write"] img {
+        width: 17px;
+        height: 17px;
+      }
+    }
+  }
+
+  &__edit {
+    display: grid;
+    width: 34px;
+    height: 34px;
+    padding: 7px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    cursor: pointer;
+    place-items: center;
+
+    &:hover,
+    &:focus-visible {
+      background: var(--color-field);
+    }
+
+    img {
+      width: 20px;
+      height: 20px;
+    }
   }
 
   &__error {
@@ -110,32 +185,29 @@
   }
 
   &__details {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 4px 24px 12px;
+    padding: 4px 28px 10px;
   }
 
   &__detail {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 6px;
     margin: 0;
     color: var(--color-text);
-    font: var(--font-body);
+    font: 18px/1.45 "Inter", Arial, sans-serif;
     white-space: pre-line;
     overflow-wrap: anywhere;
   }
 
   &__label {
-    color: var(--color-text-secondary);
+    color: var(--color-text);
   }
 
   &__interests {
-    margin: 0 24px;
+    margin: 0 28px;
     padding: 12px 0 16px;
-    border-top: 1px solid var(--color-track);
-    font: var(--font-caption);
+    border-top: 1px solid var(--color-text-secondary);
+    font: 18px/1.35 "Inter", Arial, sans-serif;
   }
 
   &__interest-list {
@@ -143,10 +215,7 @@
     flex-wrap: wrap;
     gap: 8px;
     align-items: center;
-  }
-
-  &__interest-list {
-    margin: 8px 0 0;
+    margin: 10px 0 0;
     padding: 0;
     list-style: none;
   }
@@ -154,9 +223,8 @@
   &__interest {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
-    min-height: 28px;
-    padding: 3px 9px;
+    min-height: 32px;
+    padding: 4px 10px;
     border-radius: var(--radius-pill);
     background: rgb(201 105 251 / 28%);
     color: var(--color-text);
@@ -227,37 +295,111 @@
 }
 
 @media (max-width: 1199px) {
-  .profile-card__main {
-    column-gap: 16px;
-    padding-inline: 16px;
+  .profile-card {
+    &__main {
+      grid-template-columns: 140px minmax(0, 1fr) auto;
+      column-gap: 20px;
+      padding-inline: 20px;
+    }
+
+    &__avatar {
+      width: 140px;
+      height: 140px;
+    }
+
+    &__name {
+      font-size: 30px;
+    }
+
+    &__facts,
+    &__contacts {
+      font-size: 16px;
+    }
   }
 }
 
 @media (max-width: 767px) {
   .profile-card {
     &__main {
-      grid-template-columns: 100px minmax(0, 1fr);
-      row-gap: 12px;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 14px;
       padding: 20px 16px;
     }
 
     &__name {
-      font: var(--font-title);
+      font: 600 26px/1.16 "Inter", Arial, sans-serif;
+      text-align: center;
     }
 
     &__avatar {
-      width: 100px;
-      height: 100px;
+      width: 120px;
+      height: 120px;
+      align-self: center;
+    }
+
+    &__identity {
+      justify-items: center;
+      text-align: center;
+    }
+
+    &__nickname {
+      text-align: center;
+    }
+
+    &__facts,
+    &__contacts {
+      justify-content: center;
+    }
+
+    &__fact {
+      padding-inline: 7px;
+
+      &:not(:last-child) {
+        border-right: 0;
+      }
+    }
+
+    &__actions_header {
+      position: absolute;
+      top: 16px;
+      right: 16px;
     }
 
     &__actions {
-      grid-column: 1 / -1;
-      justify-self: start;
-      align-items: flex-start;
+      &_below {
+        flex-wrap: wrap;
+        justify-content: center;
+        padding: 0 16px 12px;
+
+        .button[data-action="write"] {
+          margin-right: 0;
+        }
+      }
     }
 
     &__details {
-      padding: 0 16px 16px;
+      padding: 0 16px 12px;
+      text-align: center;
+    }
+
+    &__interests {
+      margin-inline: 16px;
+    }
+
+    &__facts {
+      gap: 4px 0;
+      font-size: 15px;
+    }
+
+    &__fact {
+      padding-inline: 8px;
+    }
+
+    &__contacts {
+      font-size: 15px;
     }
   }
 }

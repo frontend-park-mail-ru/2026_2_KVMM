@@ -4,18 +4,30 @@ import { serverErrorMessage } from "../../modules/errors";
 import { displayName } from "../../modules/profileName";
 import { user } from "../../modules/user";
 
-const roleLabels: Record<CommunityMember["role"], string> = {
-  owner: "Владелец",
-  admin: "Администратор",
-  moderator: "Модератор",
-  member: "Участник",
-};
+function profileLink(member: CommunityMember): HTMLAnchorElement {
+  const link = document.createElement("a");
+  link.href = member.uid === user.profile?.uid ? "/profile" : `/profile/${encodeURIComponent(member.uid)}`;
+  link.setAttribute("data-link", "");
+  link.textContent = displayName(member);
+  return link;
+}
+
+function memberRow(member: CommunityMember, description: string): HTMLLIElement {
+  const row = document.createElement("li");
+  const profile = document.createElement("div");
+  const subtitle = document.createElement("p");
+  subtitle.textContent = description;
+  profile.append(profileLink(member), subtitle);
+  row.append(profile);
+  return row;
+}
 
 /**
- * Подключает загрузку участников и действия с ролями владельца.
- * @param panel Раздел участников на странице.
- * @param community Текущее сообщество.
- * @param onUnauthorized Обработчик истёкшей сессии.
+ * Подключает управление администраторами. При открытии показывает только
+ * назначенных администраторов; поиск кандидата идёт только по nickname.
+ * @param panel Раскрывающийся блок управления на странице сообщества.
+ * @param community Текущее сообщество, принадлежащее владельцу.
+ * @param onUnauthorized Переход на вход при завершившейся сессии.
  */
 export function bindCommunityMembers(
   panel: HTMLDetailsElement,
@@ -23,74 +35,127 @@ export function bindCommunityMembers(
   onUnauthorized: () => void,
 ): void {
   panel.insertAdjacentHTML("beforeend", `
-    <form class="community__member-search" role="search" aria-label="Поиск участников">
-      <label>Имя или логин<input type="search" maxlength="128" name="q" autocomplete="off"></label>
+    <p class="community__admin-title">Текущие администраторы</p>
+    <p class="community__admin-status" role="status"></p>
+    <ul class="community__admin-list"></ul>
+    <button class="button button_outline community__admin-more" type="button" hidden>Показать ещё</button>
+    <form class="community__member-search" role="search" aria-label="Поиск нового администратора">
+      <label>Никнейм подписчика<input type="search" maxlength="128" name="q" autocomplete="off" required></label>
       <button class="button button_outline" type="submit">Найти</button>
     </form>
-    <p role="status"></p>
-    <ul class="community__member-list"></ul>
-    <button class="button button_outline" type="button" hidden>Показать ещё</button>
+    <p class="community__candidate-status" role="status"></p>
+    <ul class="community__candidate-list"></ul>
   `);
-  const form = panel.querySelector("form")!;
-  const field = panel.querySelector("input")!;
-  const status = panel.querySelector("p")!;
-  const list = panel.querySelector("ul")!;
-  const more = panel.querySelector<HTMLButtonElement>("button[type=button]")!;
+  const adminStatus = panel.querySelector<HTMLElement>(".community__admin-status")!;
+  const admins = panel.querySelector<HTMLUListElement>(".community__admin-list")!;
+  const more = panel.querySelector<HTMLButtonElement>(".community__admin-more")!;
+  const form = panel.querySelector<HTMLFormElement>(".community__member-search")!;
+  const field = form.querySelector<HTMLInputElement>("input")!;
+  const candidateStatus = panel.querySelector<HTMLElement>(".community__candidate-status")!;
+  const candidates = panel.querySelector<HTMLUListElement>(".community__candidate-list")!;
+  let adminOffset = 0;
+  let adminLoaded = false;
   let requestID = 0;
-  let offset = 0;
-  let query = "";
 
-  function renderMember(member: CommunityMember): HTMLLIElement {
-    const row = document.createElement("li");
-    const profile = document.createElement("div");
-    const name = document.createElement("a");
-    name.href = member.uid === user.profile?.uid ? "/profile" : `/profile/${encodeURIComponent(member.uid)}`;
-    name.setAttribute("data-link", "");
-    name.textContent = displayName(member);
-    const role = document.createElement("p");
-    role.textContent = `@${member.nickname} · ${roleLabels[member.role]}`;
-    profile.append(name, role);
-    row.append(profile);
-    if (community.can_delete && (member.role === "member" || member.role === "admin")) {
-      const action = document.createElement("button");
-      action.type = "button";
-      action.className = "button button_outline";
-      const updateAction = () => {
-        action.textContent = member.role === "admin" ? "Снять права" : "Назначить админом";
-        action.setAttribute("aria-label", `${action.textContent} — ${name.textContent}`);
-      };
-      updateAction();
-      action.addEventListener("click", async () => {
-        const grant = member.role === "member";
-        action.disabled = true;
-        const response = await api.setCommunityAdmin(community.uid, member.uid, grant);
-        if (!panel.isConnected) {
-          return;
-        }
-        action.disabled = false;
-        if (response.status === 401) {
-          onUnauthorized();
-          return;
-        }
-        if (response.status !== 204) {
-          status.textContent = serverErrorMessage(response, "Не удалось изменить роль участника.");
-          return;
-        }
-        member.role = grant ? "admin" : "member";
-        role.textContent = `@${member.nickname} · ${roleLabels[member.role]}`;
-        updateAction();
-        status.textContent = grant ? "Администратор назначен." : "Права администратора сняты.";
-      });
-      row.append(action);
+  async function revoke(member: CommunityMember, button: HTMLButtonElement): Promise<void> {
+    button.disabled = true;
+    const response = await api.setCommunityAdmin(community.uid, member.uid, false);
+    if (!panel.isConnected) {
+      return;
+    }
+    button.disabled = false;
+    if (response.status === 401) {
+      onUnauthorized();
+      return;
+    }
+    if (response.status !== 204) {
+      adminStatus.textContent = serverErrorMessage(response, "Не удалось снять права администратора.");
+      return;
+    }
+    button.closest("li")?.remove();
+    adminStatus.textContent = "Права администратора сняты.";
+  }
+
+  function renderAdmin(member: CommunityMember): HTMLLIElement {
+    const row = memberRow(member, `@${member.nickname} · Администратор`);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button button_danger community__admin-revoke";
+    button.textContent = "Снять права";
+    button.addEventListener("click", () => void revoke(member, button));
+    row.append(button);
+    return row;
+  }
+
+  async function loadAdmins(reset: boolean = false): Promise<void> {
+    if (reset) {
+      adminOffset = 0;
+      admins.replaceChildren();
+    }
+    more.hidden = true;
+    adminStatus.textContent = "Загружаем администраторов…";
+    const response = await api.communityAdmins(community.uid, adminOffset);
+    if (!panel.isConnected) {
+      return;
+    }
+    if (response.status === 401) {
+      onUnauthorized();
+      return;
+    }
+    if (response.status !== 200 || !response.data) {
+      adminStatus.textContent = serverErrorMessage(response, "Не удалось загрузить администраторов.");
+      return;
+    }
+    const { admins: items, has_more: hasMore } = response.data;
+    admins.append(...items.map(renderAdmin));
+    adminOffset += items.length;
+    adminStatus.textContent = adminOffset ? "" : "Назначенных администраторов пока нет.";
+    more.hidden = !hasMore;
+  }
+
+  async function grant(member: CommunityMember, button: HTMLButtonElement): Promise<void> {
+    button.disabled = true;
+    const response = await api.setCommunityAdmin(community.uid, member.uid, true);
+    if (!panel.isConnected) {
+      return;
+    }
+    button.disabled = false;
+    if (response.status === 401) {
+      onUnauthorized();
+      return;
+    }
+    if (response.status !== 204) {
+      candidateStatus.textContent = serverErrorMessage(response, "Не удалось назначить администратора.");
+      return;
+    }
+    candidateStatus.textContent = "Администратор назначен.";
+    await loadAdmins(true);
+  }
+
+  function renderCandidate(member: CommunityMember): HTMLLIElement {
+    const role = member.role === "owner" ? "Владелец" : member.role === "admin" ? "Уже администратор" : "Подписчик";
+    const row = memberRow(member, `@${member.nickname} · ${role}`);
+    if (member.role === "member") {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "button button_outline";
+      button.textContent = "Назначить админом";
+      button.addEventListener("click", () => void grant(member, button));
+      row.append(button);
     }
     return row;
   }
 
-  async function load(): Promise<void> {
+  async function searchCandidates(): Promise<void> {
+    const nickname = field.value.trim();
+    candidates.replaceChildren();
+    if (!nickname) {
+      candidateStatus.textContent = "Введите никнейм подписчика.";
+      return;
+    }
     const id = ++requestID;
-    more.hidden = true;
-    status.textContent = "Загружаем участников…";
-    const response = await api.communityMembers(community.uid, query, offset);
+    candidateStatus.textContent = "Ищем подписчика…";
+    const response = await api.communityMembers(community.uid, nickname, 0);
     if (id !== requestID || !panel.isConnected) {
       return;
     }
@@ -99,30 +164,22 @@ export function bindCommunityMembers(
       return;
     }
     if (response.status !== 200 || !response.data) {
-      status.textContent = serverErrorMessage(response, "Не удалось загрузить участников.");
-      more.textContent = "Повторить загрузку";
-      more.hidden = false;
+      candidateStatus.textContent = serverErrorMessage(response, "Не удалось найти подписчика.");
       return;
     }
-    const { members, has_more: hasMore } = response.data;
-    list.append(...members.map(renderMember));
-    offset += members.length;
-    status.textContent = offset ? "" : "Участники не найдены.";
-    more.textContent = "Показать ещё";
-    more.hidden = !hasMore;
+    candidates.append(...response.data.members.map(renderCandidate));
+    candidateStatus.textContent = response.data.members.length ? "" : "Подписчики с таким никнеймом не найдены.";
   }
 
   panel.addEventListener("toggle", () => {
-    if (panel.open && requestID === 0) {
-      void load();
+    if (panel.open && !adminLoaded) {
+      adminLoaded = true;
+      void loadAdmins();
     }
   });
+  more.addEventListener("click", () => void loadAdmins());
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    query = field.value.trim();
-    offset = 0;
-    list.replaceChildren();
-    void load();
+    void searchCandidates();
   });
-  more.addEventListener("click", () => void load());
 }

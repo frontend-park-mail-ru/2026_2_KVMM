@@ -23,6 +23,7 @@ import {
   profileCardTemplate,
   replaceProfileCard,
 } from "../../components/ProfileCard/ProfileCard";
+import editIcon from "../../components/ProfileCard/icons/edit.svg";
 
 const MESSAGES = {
   loading: "Загружаем вашу страницу",
@@ -37,7 +38,7 @@ const PHONE_TAKEN = "Этот номер уже используется";
 const EMAIL_TAKEN = "Этот email уже занят";
 
 const EDIT_BUTTON =
-  '<button class="button button_pill" type="button" data-action="edit-profile">Редактировать профиль</button>';
+  `<button class="profile-card__edit" type="button" data-action="edit-profile" aria-label="Изменить данные профиля" title="Изменить данные профиля"><img src="${editIcon}" alt=""></button>`;
 
 /**
  * Данные карточки своего профиля с кнопкой «Редактировать профиль».
@@ -63,6 +64,7 @@ function cardData(
     education: profile.education,
     workplace: profile.workplace,
     interests,
+    actionPlacement: "header",
     actions: EDIT_BUTTON,
   };
 }

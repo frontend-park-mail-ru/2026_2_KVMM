@@ -98,7 +98,7 @@ export class CommunityFormPage {
             <div><label for="community-name">Название</label><div data-field="name"></div></div>
             <section class="community-create__topics"></section>
             <div class="community-create__actions">
-              <button class="button button_neutral" type="button">Отменить</button>
+              <button class="button button_neutral" type="button" data-action="cancel">Отменить</button>
               <button class="button button_primary" type="submit">${saveLabel}</button>
             </div>
           </fieldset>
@@ -195,9 +195,11 @@ export class CommunityFormPage {
     if (community) {
       void this.#loadTopics(community.uid);
     }
-    form.querySelector('[type="button"]')?.addEventListener("click", () => {
-      const saved = this.#savedCommunity ?? community;
-      this.#router.navigate(saved ? communityPath(saved.uid) : "/communities", Boolean(saved));
+    form.querySelector('[data-action="cancel"]')?.addEventListener("click", () => {
+      this.#router.navigate(
+        community ? communityPath(community.uid) : "/communities",
+        Boolean(community),
+      );
     });
     form.addEventListener("submit", (event) => {
       event.preventDefault();

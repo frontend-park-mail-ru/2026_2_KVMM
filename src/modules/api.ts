@@ -112,6 +112,7 @@ export interface Community {
 /** Сообщество с правами текущего пользователя. */
 export interface CommunityDetails extends Community {
   can_edit: boolean;
+  can_moderate_posts: boolean;
   can_delete: boolean;
 }
 
@@ -160,6 +161,12 @@ export interface ShortProfile {
 
 export interface CommunityMember extends ShortProfile {
   role: "owner" | "admin" | "moderator" | "member";
+}
+
+/** Страница назначенных администраторов сообщества, без владельца. */
+export interface CommunityAdminsResponse {
+  admins: CommunityMember[];
+  has_more: boolean;
 }
 
 /**
@@ -483,6 +490,12 @@ export const api = {
     request<unknown>(grant ? "POST" : "DELETE", `/communities/${encodeURIComponent(uid)}/admins`, {
       body: { profile_uid: profileUid },
     }),
+  communityAdmins: (uid: string, offset: number, limit: number = 20) =>
+    request<CommunityAdminsResponse>(
+      "GET",
+      `/communities/${encodeURIComponent(uid)}/admins?offset=${offset}&limit=${limit}`,
+      { cache: "no-store" },
+    ),
   communityPosts: (uid: string, cursor: string, limit: number) => {
     const params = postPageQuery(cursor, limit);
     params.set("community_uid", uid);

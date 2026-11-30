@@ -15,6 +15,7 @@ import { PostList } from "../../components/PostList/PostList";
 import { confirmDialog } from "../../components/Dialog/Dialog";
 import { replaceProfileCard } from "../../components/ProfileCard/ProfileCard";
 import { bindProfileSubscriptions } from "./profileSubscriptions";
+import messageIcon from "../../components/ProfileCard/icons/message.svg";
 
 const MESSAGES = {
   loading: "Загружаем страницу пользователя",
@@ -47,7 +48,7 @@ const ACTIONS: Record<RelationStatus, string> = {
   friend: button("remove", "Удалить из друзей", " button_alert"),
 };
 
-const WRITE_BUTTON = button("write", "Написать");
+const WRITE_BUTTON = `<button class="button button_pill" type="button" data-action="write"><img src="${messageIcon}" alt="">Написать сообщение</button>`;
 
 const NEXT_RELATION: Record<string, RelationStatus> = {
   add: "sent",
@@ -156,13 +157,14 @@ export class UserPage {
    */
   #renderCard(): void {
     const buttons =
-      (this.#relation ? ACTIONS[this.#relation] : "") + WRITE_BUTTON;
+      WRITE_BUTTON + (this.#relation ? ACTIONS[this.#relation] : "");
     const error = `<p class="profile-card__error" role="alert">${escapeHtml(this.#error)}</p>`;
     this.#card = replaceProfileCard(this.#card, {
       name: this.#name,
       avatarPath: this.#avatarPath,
       interests: this.#interests,
       ...this.#details,
+      actionPlacement: "below",
       actions: this.#isMissing ? "" : buttons + error,
     });
   }

@@ -5,6 +5,7 @@ import profileActiveIcon from "./icons/profile-active.svg";
 import messagesIcon from "./icons/messages.svg";
 import messagesActiveIcon from "./icons/messages-active.svg";
 import communitiesIcon from "./icons/communities.svg";
+import communitiesActiveIcon from "./icons/communities-active.svg";
 import friendsIcon from "./icons/friends.svg";
 import friendsActiveIcon from "./icons/friends-active.svg";
 import settingsIcon from "./icons/settings.svg";
@@ -47,7 +48,13 @@ const ITEMS: SidebarItem[] = [
     activeIcon: messagesActiveIcon,
     href: "/chats",
   },
-  { section: "communities", label: "Сообщества", icon: communitiesIcon, href: "/communities" },
+  {
+    section: "communities",
+    label: "Сообщества",
+    icon: communitiesIcon,
+    activeIcon: communitiesActiveIcon,
+    href: "/communities",
+  },
   {
     section: "friends",
     label: "Друзья",
