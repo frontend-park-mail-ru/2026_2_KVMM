@@ -137,11 +137,20 @@ export class PostList {
   }
 
   /**
-   * Перерисовывает изменённый пост на его месте.
+   * Перерисовывает изменённый пост и зависимые от него превью репостов.
+   * Обновлённый пост сохраняется в кэше родителей до перерисовки, поэтому
+   * вложенные репосты используют его актуальную версию.
    * @param post Пост из ответа бэка.
    */
   replace(post: PostData): void {
-    this.#posts.get(post.uid)?.update(this.#withAuthorAvatar(post));
+    const updated = this.#withAuthorAvatar(post);
+    this.#parents.set(updated.uid, updated);
+    this.#posts.get(updated.uid)?.update(updated);
+    this.#posts.forEach((item, uid) => {
+      if (uid !== updated.uid) {
+        item.refreshRepostPreview();
+      }
+    });
   }
 
   /**
@@ -200,7 +209,7 @@ export class PostList {
     data.parents?.forEach((parent) => this.#parents.set(parent.uid, parent));
     const firstKnown = data.posts.findIndex((post) => this.#posts.has(post.uid));
     const newest = this.#newestTimestamp;
-    // Порядок первой страницы точнее времени, если в ней есть знакомый пост.
+    /* Порядок первой страницы точнее времени, если в ней есть знакомый пост. */
     this.#fresh =
       firstKnown >= 0
         ? data.posts.slice(0, firstKnown)
@@ -251,6 +260,7 @@ export class PostList {
         parents?.forEach((parent) => this.#parents.set(parent.uid, parent));
         this.prepend(repost);
       } : undefined,
+	  onRemoveRepost: this.#config.showNewReposts ? (repostUid) => this.remove(repostUid) : undefined,
       onUnauthorized: this.#config.onUnauthorized,
     });
     this.#posts.set(post.uid, item);

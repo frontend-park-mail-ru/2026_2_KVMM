@@ -3,6 +3,11 @@ import type { Entry, EntryValue, JsonValue } from "./api";
 import { bindFlagCheck } from "./flagCheck";
 import { element, showMessage, UUID_FORMAT } from "./form";
 
+/**
+ * Проверяет список UUID пользователей, введённых построчно.
+ * @param text Текст поля со списком UUID.
+ * @returns Уникальные UUID и первое сообщение об ошибке, если оно есть.
+ */
 function checkUserIds(text: string): { ids: string[]; error: string } {
   const lines = new Map<string, number>();
   let error = "";

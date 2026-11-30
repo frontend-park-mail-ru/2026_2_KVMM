@@ -1,4 +1,5 @@
-import type { Profile, ProfileUpdate } from "../../modules/api";
+import type { Profile, ProfileInterest, ProfileUpdate } from "../../modules/api";
+import { escapeHtml } from "@nexly/utils";
 import { fieldConfigs } from "../../modules/profileFields";
 import type { FieldConfig } from "../../modules/profileFields";
 import { applyPhoneMask } from "../../modules/phoneMask";
@@ -6,6 +7,8 @@ import { normalizePhone, validateAvatarFile } from "../../modules/validation";
 import { Input } from "../Input/Input";
 import { FileField } from "../FileField/FileField";
 import avatarPlaceholder from "../../pages/SignupPage/avatar-placeholder.svg";
+import interestCloseIcon from "./icons/interest-close.svg";
+import interestPlusIcon from "./icons/interest-plus.svg";
 
 const MAIN_FIELDS = [
   "phone_number",
@@ -26,6 +29,10 @@ const CLEARABLE_FIELDS = new Set(["phone_number", "bio", "city", "education", "w
 
 const REQUIRED = "Заполните поле";
 
+interface EditorInterest extends ProfileInterest {
+  isNew: boolean;
+}
+
 /**
  * Изменения из формы профиля: поля для PATCH, новый email для подтверждения кодом и новая аватарка.
  */
@@ -33,6 +40,8 @@ export interface ProfileChanges {
   fields: ProfileUpdate;
   email: string | null;
   avatar: File | null;
+  addInterests: string[];
+  deleteInterestUIDs: string[];
 }
 
 /**
@@ -60,6 +69,7 @@ function template(): string {
         </div>
         <div class="profile-editor__side">
           <img class="profile-editor__avatar" draggable="false" src="${avatarPlaceholder}" width="320" height="185" alt="">
+          <section class="profile-editor__interests"></section>
         </div>
       </div>
       <p class="profile-editor__error" role="alert"></p>
@@ -106,7 +116,12 @@ export class ProfileEditor {
   #avatar!: HTMLImageElement;
   #fields: Record<string, Input> = {};
   #photo!: FileField;
+  #interestsPanel!: HTMLElement;
   #initial: Record<string, string> = {};
+  #initialInterests: ProfileInterest[] = [];
+  #interests: EditorInterest[] = [];
+  #isAddingInterest = false;
+  #interestsError = "";
   #avatarUrl = "";
   #previewUrl = "";
 
@@ -142,6 +157,9 @@ export class ProfileEditor {
     this.#avatar = this.#form.querySelector(
       ".profile-editor__avatar",
     ) as HTMLImageElement;
+    this.#interestsPanel = this.#form.querySelector(
+      ".profile-editor__interests",
+    ) as HTMLElement;
 
     const configs = fieldConfigs((name) => this.#fields[name]?.value ?? "");
     const main = this.#form.querySelector(
@@ -160,6 +178,35 @@ export class ProfileEditor {
     });
     this.#photo.render();
     SIDE_FIELDS.forEach((name) => this.#addField(side, name, configs[name]));
+    this.#interestsPanel.addEventListener("click", (event) => {
+      const remove = (event.target as Element).closest<HTMLButtonElement>("[data-interest-index]");
+      if (remove?.dataset.interestIndex) {
+        this.#interests.splice(Number(remove.dataset.interestIndex), 1);
+        this.#isAddingInterest = false;
+        this.#interestsError = "";
+        this.#renderInterests();
+        this.#updateSubmit();
+        return;
+      }
+      if ((event.target as Element).closest("[data-action='add-interest']")) {
+        this.#isAddingInterest = true;
+        this.#interestsError = "";
+        this.#renderInterests();
+        this.#interestsPanel.querySelector<HTMLInputElement>("input")?.focus();
+      }
+    });
+    this.#interestsPanel.addEventListener("keydown", (event) => {
+      if (!(event.target instanceof HTMLInputElement)) {
+        return;
+      }
+      if (event.key === "Escape") {
+        this.#isAddingInterest = false;
+        this.#renderInterests();
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        this.#appendInterest(event.target.value);
+      }
+    });
 
     this.#avatar.addEventListener("error", () => this.#showAvatar(""));
     this.#form.addEventListener("input", () => this.#updateSubmit());
@@ -177,9 +224,14 @@ export class ProfileEditor {
    * Открывает форму с текущими данными профиля.
    * @param profile Профиль, с которого начинается правка.
    * @param avatarUrl Адрес текущей аватарки или пустая строка.
+   * @param interests Интересы, сохранённые в профиле до открытия формы.
    */
-  open(profile: Profile, avatarUrl: string): void {
+  open(profile: Profile, avatarUrl: string, interests: ProfileInterest[]): void {
     this.#avatarUrl = avatarUrl;
+    this.#initialInterests = interests.map((interest) => ({ ...interest }));
+    this.#interests = interests.map((interest) => ({ ...interest, isNew: false }));
+    this.#isAddingInterest = false;
+    this.#interestsError = "";
     this.reset(profile);
     this.#form.classList.remove("profile-editor_hidden");
     this.#fields[MAIN_FIELDS[0]].focus();
@@ -197,6 +249,7 @@ export class ProfileEditor {
     });
     this.#photo.clear();
     this.#showPreview(null);
+    this.#renderInterests();
     this.setError("");
     this.#updateSubmit();
   }
@@ -209,6 +262,19 @@ export class ProfileEditor {
     Object.keys(this.#fields).forEach((name) => {
       this.#initial[name] = formValue(name, profile);
     });
+    this.#updateSubmit();
+  }
+
+  /**
+   * Делает сохранённый список интересов новой точкой отсчёта формы.
+   * @param interests Список интересов, сохранённый на сервере.
+   */
+  commitInterests(interests: ProfileInterest[]): void {
+    this.#initialInterests = interests.map((interest) => ({ ...interest }));
+    this.#interests = interests.map((interest) => ({ ...interest, isNew: false }));
+    this.#isAddingInterest = false;
+    this.#interestsError = "";
+    this.#renderInterests();
     this.#updateSubmit();
   }
 
@@ -237,7 +303,7 @@ export class ProfileEditor {
    */
   setBusy(isBusy: boolean): void {
     this.#form
-      .querySelectorAll<HTMLInputElement | HTMLButtonElement>('button, input[type="file"]')
+      .querySelectorAll<HTMLInputElement | HTMLButtonElement>("button, input")
       .forEach((control) => (control.disabled = isBusy));
     if (!isBusy) {
       this.#updateSubmit();
@@ -306,6 +372,50 @@ export class ProfileEditor {
     this.#fields[name] = field;
   }
 
+  /** Рисует редактируемые теги интересов и компактный управляющий плюс. */
+  #renderInterests(): void {
+    const tags = this.#interests.map((interest, index) => `
+      <li class="profile-editor__interest">
+        <span>${escapeHtml(interest.name)}</span>
+        <button type="button" data-interest-index="${index}" aria-label="Удалить интерес ${escapeHtml(interest.name)}"><img src="${interestCloseIcon}" width="10" height="10" alt=""></button>
+      </li>
+    `).join("");
+    const canAdd = this.#interests.length < 20;
+    this.#interestsPanel.innerHTML = `
+      <p class="profile-editor__interests-title">Интересы:</p>
+      <div class="profile-editor__interest-row">
+        <ul class="profile-editor__interest-list">${tags}</ul>
+        ${canAdd ? `<button class="profile-editor__interest-add" type="button" data-action="add-interest" aria-label="Добавить интерес"><img src="${interestPlusIcon}" width="21" height="21" alt=""></button>` : ""}
+        ${this.#isAddingInterest ? '<input class="profile-editor__interest-input" maxlength="32" autocomplete="off" placeholder="Новый интерес" aria-label="Новый интерес">' : ""}
+      </div>
+      <p class="profile-editor__interest-note">${this.#interests.length >= 20 ? "Можно добавить не более 20 интересов." : ""}</p>
+      <p class="profile-editor__interest-error" role="alert">${escapeHtml(this.#interestsError)}</p>
+    `;
+  }
+
+  /**
+   * Добавляет тег в локальную форму. Запрос к API будет только после «Изменить».
+   * @param rawName Введённое название интереса.
+   */
+  #appendInterest(rawName: string): void {
+    const name = rawName.trim();
+    if (!name) {
+      this.#interestsError = "Введите название интереса.";
+    } else if ([...name].length > 32) {
+      this.#interestsError = "Интерес должен быть не длиннее 32 символов.";
+    } else if (this.#interests.some((interest) => interest.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+      this.#interestsError = "Такой интерес уже добавлен.";
+    } else if (this.#interests.length >= 20) {
+      this.#interestsError = "Можно добавить не более 20 интересов.";
+    } else {
+      this.#interests.push({ uid: "", name, isNew: true });
+      this.#isAddingInterest = false;
+      this.#interestsError = "";
+    }
+    this.#renderInterests();
+    this.#updateSubmit();
+  }
+
   /**
    * Собирает только изменённые поля. Email уходит отдельно: его меняют через код подтверждения.
    * @returns Поля для PATCH, новый email и новая аватарка.
@@ -324,19 +434,29 @@ export class ProfileEditor {
         fields[name] = value;
       }
     });
-    return { fields, email, avatar: this.#photo.file };
+    const currentUIDs = new Set(this.#interests.map(({ uid }) => uid).filter(Boolean));
+    return {
+      fields,
+      email,
+      avatar: this.#photo.file,
+      addInterests: this.#interests.filter(({ isNew }) => isNew).map(({ name }) => name),
+      deleteInterestUIDs: this.#initialInterests
+        .filter(({ uid }) => !currentUIDs.has(uid))
+        .map(({ uid }) => uid),
+    };
   }
 
   /**
    * Есть ли что отправлять.
-   * @param changes Изменения формы.
-   * @param changes.fields Поля для PATCH.
-   * @param changes.email Новый email или null.
-   * @param changes.avatar Новая аватарка или null.
+   * @param changes Полный набор изменений формы.
    * @returns true, если изменилось хоть что-то.
    */
-  #hasChanges({ fields, email, avatar }: ProfileChanges): boolean {
-    return Object.keys(fields).length > 0 || email !== null || avatar !== null;
+  #hasChanges(changes: ProfileChanges): boolean {
+    return Object.keys(changes.fields).length > 0 ||
+      changes.email !== null ||
+      changes.avatar !== null ||
+      changes.addInterests.length > 0 ||
+      changes.deleteInterestUIDs.length > 0;
   }
 
   /**

@@ -63,6 +63,13 @@ export function redirectOnAccessDenied(cause: unknown): boolean {
   return false;
 }
 
+/**
+ * Выполняет JSON-запрос к административному API OnlineConf.
+ * @param url Адрес API.
+ * @param options Параметры HTTP-запроса.
+ * @returns Распарсенный JSON-ответ.
+ * @throws {OnlineConfHttpError} Если сервер вернул код ошибки.
+ */
 async function request(url: string, options: RequestInit = {}): Promise<unknown> {
   const headers = new Headers(options.headers);
   headers.set("Accept", "application/json");
@@ -99,6 +106,13 @@ async function request(url: string, options: RequestInit = {}): Promise<unknown>
   return data;
 }
 
+/**
+ * Выполняет изменяющий запрос OnlineConf с CSRF-токеном текущей сессии.
+ * @param url Адрес API.
+ * @param method HTTP-метод изменения.
+ * @param payload Необязательное JSON-тело запроса.
+ * @returns Завершается после успешного ответа сервера.
+ */
 async function write(url: string, method: "POST" | "PATCH" | "DELETE", payload?: object): Promise<void> {
   const session = await request("/api/auth/me", {
     headers: ONLINECONF_DEV_MOCK ? { "X-OnlineConf-Dev-Mock": "1" } : undefined,

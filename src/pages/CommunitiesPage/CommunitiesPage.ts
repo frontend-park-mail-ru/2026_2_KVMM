@@ -15,6 +15,12 @@ interface CommunityListConfig {
   subscriptions?: () => Promise<ApiResult<CommunitiesResponse>>;
 }
 
+/**
+ * Формирует безопасную строку списка сообществ.
+ * @param community Сообщество для отображения.
+ * @param showSubscribe Нужно ли показать кнопку подписки.
+ * @returns HTML-разметка строки сообщества.
+ */
 function rowTemplate(community: Community, showSubscribe: boolean): string {
   return `
     <li class="communities__row">

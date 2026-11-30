@@ -4,11 +4,19 @@ import { Input } from "../../components/Input/Input";
 import { FileField } from "../../components/FileField/FileField";
 import { api } from "../../modules/api";
 import type { ApiResult, Community } from "../../modules/api";
+import type { CommunityTopic } from "../../modules/api";
 import { serverErrorMessage } from "../../modules/errors";
 import { validateAvatarFile } from "../../modules/validation";
 import { communityAvatar, communityPath, returnToLogin } from "./communityView";
+import { escapeHtml } from "@nexly/utils";
+import interestCloseIcon from "../../components/ProfileEditor/icons/interest-close.svg";
+import interestPlusIcon from "../../components/ProfileEditor/icons/interest-plus.svg";
 
 const SAVE_ERROR = "Не удалось подтвердить сохранение. Проверьте список сообществ перед повторной попыткой.";
+
+interface EditableTopic extends CommunityTopic {
+  isNew: boolean;
+}
 
 /** Общая форма создания и редактирования сообщества. */
 export class CommunityFormPage {
@@ -23,6 +31,11 @@ export class CommunityFormPage {
   #fields!: HTMLFieldSetElement;
   #save!: HTMLButtonElement;
   #error!: HTMLElement;
+  #topicsPanel!: HTMLElement;
+  #initialTopics: CommunityTopic[] = [];
+  #topics: EditableTopic[] = [];
+  #isAddingTopic = false;
+  #topicsError = "";
   #destroyed = false;
 
   /**
@@ -83,13 +96,9 @@ export class CommunityFormPage {
             <div><label for="community-avatar">Фото сообщества</label><div data-field="avatar"></div></div>
             <div><label for="community-bio">Описание</label><div data-field="bio"></div></div>
             <div><label for="community-name">Название</label><div data-field="name"></div></div>
-            <label class="community-create__topic">
-              Тематика
-              <select disabled aria-describedby="community-topic-note"><option>Выберите тематику</option></select>
-              <span id="community-topic-note">Выбор тематики пока недоступен.</span>
-            </label>
+            <section class="community-create__topics"></section>
             <div class="community-create__actions">
-              <button class="button button_neutral" type="button">Отменить</button>
+              <button class="button button_neutral" type="button" data-action="cancel">Отменить</button>
               <button class="button button_primary" type="submit">${saveLabel}</button>
             </div>
           </fieldset>
@@ -101,6 +110,7 @@ export class CommunityFormPage {
     this.#fields = form.querySelector("fieldset") as HTMLFieldSetElement;
     this.#save = form.querySelector('[type="submit"]') as HTMLButtonElement;
     this.#error = form.querySelector(".community-create__error") as HTMLElement;
+    this.#topicsPanel = form.querySelector(".community-create__topics") as HTMLElement;
     const preview = main.querySelector(".community-create__preview") as HTMLElement;
     this.#photo = new FileField(form.querySelector('[data-field="avatar"]') as HTMLElement, {
       name: "avatar",
@@ -153,9 +163,43 @@ export class CommunityFormPage {
     this.#name.render();
     this.#bio.value = community?.bio ?? "";
     this.#name.value = community?.community_name ?? "";
-    form.querySelector('[type="button"]')?.addEventListener("click", () => {
-      const saved = this.#savedCommunity ?? community;
-      this.#router.navigate(saved ? communityPath(saved.uid) : "/communities", Boolean(saved));
+    this.#topicsPanel.addEventListener("click", (event) => {
+      const remove = (event.target as Element).closest<HTMLButtonElement>("[data-topic-index]");
+      if (remove?.dataset.topicIndex) {
+        this.#topics.splice(Number(remove.dataset.topicIndex), 1);
+        this.#isAddingTopic = false;
+        this.#topicsError = "";
+        this.#renderTopics();
+        return;
+      }
+      if ((event.target as Element).closest("[data-action='add-topic']")) {
+        this.#isAddingTopic = true;
+        this.#topicsError = "";
+        this.#renderTopics();
+        this.#topicsPanel.querySelector<HTMLInputElement>("input")?.focus();
+      }
+    });
+    this.#topicsPanel.addEventListener("keydown", (event) => {
+      if (!(event.target instanceof HTMLInputElement)) {
+        return;
+      }
+      if (event.key === "Escape") {
+        this.#isAddingTopic = false;
+        this.#renderTopics();
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        this.#appendTopic(event.target.value);
+      }
+    });
+    this.#renderTopics();
+    if (community) {
+      void this.#loadTopics(community.uid);
+    }
+    form.querySelector('[data-action="cancel"]')?.addEventListener("click", () => {
+      this.#router.navigate(
+        community ? communityPath(community.uid) : "/communities",
+        Boolean(community),
+      );
     });
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -207,6 +251,11 @@ export class CommunityFormPage {
     }
     if (response.status === (uid ? 200 : 201) && response.data?.uid) {
       this.#savedCommunity = response.data;
+      if (!await this.#saveTopics(response.data.uid)) {
+        this.#fields.disabled = false;
+        this.#save.textContent = "Сохранить";
+        return;
+      }
       if (photo) {
         const upload = await api.uploadCommunityAvatar(response.data.uid, photo);
         if (this.#destroyed) {
@@ -245,5 +294,70 @@ export class CommunityFormPage {
     this.#error.textContent = response.status === 0 || response.status >= 500
       ? (uid ? "Не удалось подтвердить сохранение. Проверьте страницу сообщества." : SAVE_ERROR)
       : serverErrorMessage(response, "Не удалось сохранить сообщество. Проверьте поля формы.");
+  }
+
+  async #loadTopics(communityUID: string): Promise<void> {
+    const response = await api.communityTopics(communityUID);
+    if (this.#destroyed || response.status !== 200 || !Array.isArray(response.data?.topics)) {
+      return;
+    }
+    this.#initialTopics = response.data.topics;
+    this.#topics = response.data.topics.map((topic) => ({ ...topic, isNew: false }));
+    this.#renderTopics();
+  }
+
+  #renderTopics(): void {
+    const tags = this.#topics.map((topic, index) => `
+      <li class="community-create__topic-tag"><span>${escapeHtml(topic.name)}</span><button type="button" data-topic-index="${index}" aria-label="Удалить тематику ${escapeHtml(topic.name)}"><img src="${interestCloseIcon}" width="10" height="10" alt=""></button></li>
+    `).join("");
+    const canAdd = this.#topics.length < 20;
+    this.#topicsPanel.innerHTML = `
+      <p class="community-create__topics-title">Тематики:</p>
+      <div class="community-create__topic-row">
+        <ul class="community-create__topic-list">${tags}</ul>
+        ${canAdd ? `<button class="community-create__topic-add" type="button" data-action="add-topic" aria-label="Добавить тематику"><img src="${interestPlusIcon}" width="21" height="21" alt=""></button>` : ""}
+        ${this.#isAddingTopic ? '<input class="community-create__topic-input" maxlength="32" autocomplete="off" placeholder="Новая тематика" aria-label="Новая тематика">' : ""}
+      </div>
+      <p class="community-create__topic-note">${this.#topics.length >= 20 ? "Можно добавить не более 20 тематик." : ""}</p>
+      <p class="community-create__topic-error" role="alert">${escapeHtml(this.#topicsError)}</p>
+    `;
+  }
+
+  #appendTopic(rawName: string): void {
+    const name = rawName.trim();
+    if (!name) {
+      this.#topicsError = "Введите название тематики.";
+    } else if ([...name].length > 32) {
+      this.#topicsError = "Тематика должна быть не длиннее 32 символов.";
+    } else if (this.#topics.some((topic) => topic.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+      this.#topicsError = "Такая тематика уже добавлена.";
+    } else if (this.#topics.length >= 20) {
+      this.#topicsError = "Можно добавить не более 20 тематик.";
+    } else {
+      this.#topics.push({ uid: "", name, created_at: "", isNew: true });
+      this.#isAddingTopic = false;
+      this.#topicsError = "";
+    }
+    this.#renderTopics();
+  }
+
+  async #saveTopics(communityUID: string): Promise<boolean> {
+    const currentUIDs = new Set(this.#topics.map(({ uid }) => uid).filter(Boolean));
+    const deleted = this.#initialTopics.filter(({ uid }) => !currentUIDs.has(uid));
+    for (const topic of deleted) {
+      const response = await api.deleteCommunityTopic(communityUID, topic.uid);
+      if (response.status !== 204) {
+        this.#error.textContent = serverErrorMessage(response, "Не удалось удалить тематику.");
+        return false;
+      }
+    }
+    for (const topic of this.#topics.filter(({ isNew }) => isNew)) {
+      const response = await api.addCommunityTopic(communityUID, topic.name);
+      if (response.status !== 201) {
+        this.#error.textContent = serverErrorMessage(response, "Не удалось добавить тематику.");
+        return false;
+      }
+    }
+    return true;
   }
 }

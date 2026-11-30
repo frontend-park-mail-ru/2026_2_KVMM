@@ -2,6 +2,14 @@ import { checkFlag, OnlineConfHttpError, redirectOnAccessDenied } from "./api";
 import type { Entry, FlagCheckResult } from "./api";
 import { element, showMessage, UUID_FORMAT } from "./form";
 
+/**
+ * Формирует объяснение результата проверки фича-флага.
+ * @param result Результат вычисления флага.
+ * @param result.enabled Включён ли флаг.
+ * @param result.reason Причина принятого решения.
+ * @param result.rollout Процент раскатки.
+ * @returns Текст для отображения администратору.
+ */
 function describeResult({ enabled, reason, rollout }: FlagCheckResult): string {
   const state = enabled ? "Флаг включён." : "Флаг выключен.";
   switch (reason) {
