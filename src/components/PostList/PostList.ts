@@ -4,6 +4,7 @@ import type {
   Post as PostData,
 } from "../../modules/api";
 import { nextCursor } from "@nexly/utils";
+import { postRuntime } from "../../modules/postRuntime";
 import { Post } from "../Post/Post";
 import spinnerIcon from "./spinner.svg";
 
@@ -28,11 +29,13 @@ export interface PostListMessages {
  * Настройки списка: откуда грузить страницы, тексты состояний и что делать со своими постами. watchNew — раз в минуту проверять, не появились ли посты новее верхнего, и предлагать их показать.
  */
 export interface PostListConfig {
-  load: (cursor: number, limit: number) => Promise<ApiResult<FeedResponse>>;
+  load: (cursor: string, limit: number) => Promise<ApiResult<FeedResponse>>;
   messages: PostListMessages;
   fill?: boolean;
   watchNew?: boolean;
   onEdit?: (post: PostData) => void;
+  canEdit?: (post: PostData) => boolean;
+  showNewReposts?: boolean;
   onUnauthorized: () => void;
 }
 
@@ -48,16 +51,21 @@ export class PostList {
   #list!: HTMLElement;
   #status!: HTMLElement;
   #newButton!: HTMLButtonElement;
-  #posts = new Map<number, Post>();
+  #posts = new Map<string, Post>();
+  #parents = new Map<string, PostData>();
+  #authorAvatar?: { url: string; communityUid?: string };
   #fresh: PostData[] = [];
   #isFreshComplete = true;
   #isChecking = false;
   #timer = 0;
-  #cursor = 0;
+  #cursor = "";
+  #seenCursors = new Set<string>();
+  #newestTimestamp: number | null = null;
   #hasMore = true;
   #isLoading = false;
   #hasError = false;
   #isDestroyed = false;
+  #stopRuntimeWatch?: () => void;
 
   /**
    * @param parent Контейнер списка.
@@ -97,6 +105,9 @@ export class PostList {
       }
     });
     window.addEventListener("scroll", this.#onScroll, { passive: true });
+    this.#stopRuntimeWatch = postRuntime.onChange(() => {
+      this.#posts.forEach((post) => post.refreshLikeState());
+    });
     this.#loadPage();
   }
 
@@ -105,6 +116,7 @@ export class PostList {
    */
   destroy(): void {
     this.#isDestroyed = true;
+    this.#stopRuntimeWatch?.();
     window.removeEventListener("scroll", this.#onScroll);
     clearInterval(this.#timer);
     document.removeEventListener("visibilitychange", this.#onVisible);
@@ -115,8 +127,12 @@ export class PostList {
    * @param post Пост из ответа бэка.
    */
   prepend(post: PostData): void {
+    if (this.#posts.has(post.uid)) {
+      return;
+    }
     const item = this.#createPost(post);
     item.render("afterbegin");
+    this.#newestTimestamp = Date.parse(post.created_at);
     this.#setStatus(this.#hasMore ? "idle" : "end");
   }
 
@@ -125,16 +141,34 @@ export class PostList {
    * @param post Пост из ответа бэка.
    */
   replace(post: PostData): void {
-    this.#posts.get(post.id)?.update(post);
+    this.#posts.get(post.uid)?.update(this.#withAuthorAvatar(post));
+  }
+
+  /**
+   * Обновляет фото во всех постах страницы одного автора.
+   * @param url Путь к фотографии.
+   * @param communityUid UUID сообщества для списка с разными авторами.
+   */
+  setAuthorAvatar(url: string, communityUid?: string): void {
+    this.#authorAvatar = { url, communityUid };
+    this.#posts.forEach((post) => post.setAuthorAvatar(url, communityUid));
+  }
+
+  #withAuthorAvatar(post: PostData): PostData {
+    const avatar = this.#authorAvatar;
+    return !avatar || (avatar.communityUid && avatar.communityUid !== post.author_community_uid) ? post : {
+      ...post,
+      author: { ...post.author, avatar_urls: avatar.url },
+    };
   }
 
   /**
    * Убирает удалённый пост из списка.
-   * @param postId Идентификатор поста.
+   * @param postUid UUID поста.
    */
-  remove(postId: number): void {
-    this.#posts.get(postId)?.remove();
-    this.#posts.delete(postId);
+  remove(postUid: string): void {
+    this.#posts.get(postUid)?.remove();
+    this.#posts.delete(postUid);
     if (!this.#list.children.length && !this.#hasMore) {
       this.#setStatus("empty");
     }
@@ -158,15 +192,21 @@ export class PostList {
       return;
     }
     this.#isChecking = true;
-    const { status, data } = await this.#config.load(0, PAGE_SIZE);
+    const { status, data } = await this.#config.load("", PAGE_SIZE);
     this.#isChecking = false;
     if (this.#isDestroyed || status !== 200 || !Array.isArray(data?.posts)) {
       return;
     }
-    const newest = Math.max(0, ...this.#posts.keys());
-    this.#fresh = data.posts.filter(
-      (post) => post.id > newest && !this.#posts.has(post.id),
-    );
+    data.parents?.forEach((parent) => this.#parents.set(parent.uid, parent));
+    const firstKnown = data.posts.findIndex((post) => this.#posts.has(post.uid));
+    const newest = this.#newestTimestamp;
+    // Порядок первой страницы точнее времени, если в ней есть знакомый пост.
+    this.#fresh =
+      firstKnown >= 0
+        ? data.posts.slice(0, firstKnown)
+        : data.posts.filter(
+            (post) => newest === null || Date.parse(post.created_at) > newest,
+          );
     this.#isFreshComplete =
       this.#fresh.length < data.posts.length || !data.has_more;
     const count = `${this.#fresh.length}${this.#isFreshComplete ? "" : "+"}`;
@@ -187,7 +227,9 @@ export class PostList {
     } else {
       this.#posts.forEach((post) => post.remove());
       this.#posts.clear();
-      this.#cursor = 0;
+      this.#cursor = "";
+      this.#seenCursors.clear();
+      this.#newestTimestamp = null;
       this.#hasMore = true;
       this.#loadPage();
     }
@@ -196,13 +238,22 @@ export class PostList {
   }
 
   /**
-   * Создаёт компонент поста и запоминает его по id, чтобы потом обновлять, удалять и не показывать дважды.
+   * Создаёт компонент поста и запоминает его по UUID, чтобы потом обновлять, удалять и не показывать дважды.
    * @param post Пост.
    * @returns Компонент поста, ещё не отрисованный.
    */
   #createPost(post: PostData): Post {
-    const item = new Post(this.#list, post, { onEdit: this.#config.onEdit });
-    this.#posts.set(post.id, item);
+    const item = new Post(this.#list, this.#withAuthorAvatar(post), {
+      onEdit: this.#config.onEdit,
+      canEdit: this.#config.canEdit,
+      repostSource: (uid) => this.#parents.get(uid),
+      onRepost: this.#config.showNewReposts ? ({ post: repost, parents }) => {
+        parents?.forEach((parent) => this.#parents.set(parent.uid, parent));
+        this.prepend(repost);
+      } : undefined,
+      onUnauthorized: this.#config.onUnauthorized,
+    });
+    this.#posts.set(post.uid, item);
     return item;
   }
 
@@ -225,7 +276,7 @@ export class PostList {
   }
 
   /**
-   * Показывает под списком состояние: спиннер при подгрузке, текст загрузки, пустого списка, конца или ошибки с кнопкой повтора.
+   * Показывает под списком состояние: спиннер при подгрузке, текст загрузки, пустого списка, конца или ошибки с кнопкой повтора. Текст первой загрузки проявляется с задержкой: при быстром ответе он не успевает мелькнуть.
    * @param status Состояние списка.
    */
   #setStatus(status: ListStatus): void {
@@ -242,12 +293,13 @@ export class PostList {
       this.#status.innerHTML = SPINNER;
       return;
     }
-    const message = `<p class="post-list__message">${this.#config.messages[status]}</p>`;
+    const modifier = status === "loading" ? " post-list__message_loading" : "";
+    const message = `<p class="post-list__message${modifier}">${this.#config.messages[status]}</p>`;
     this.#status.innerHTML = status === "error" ? message + RETRY : message;
   }
 
   /**
-   * Загружает следующую страницу постов. Не запускается повторно, пока идёт загрузка, после ошибки и в конце списка. Дубли по id отбрасываются, курсор двигается только вперёд.
+   * Загружает следующую страницу постов. Дубли по UUID пропускаются. Отсутствующий или повторный курсор завершает подгрузку.
    */
   async #loadPage(): Promise<void> {
     if (this.#isLoading || !this.#hasMore || this.#hasError) {
@@ -272,12 +324,18 @@ export class PostList {
       return;
     }
 
-    data.posts
-      .filter((post) => !this.#posts.has(post.id))
-      .forEach((post) => this.#createPost(post).render("beforeend"));
+    data.parents?.forEach((parent) => this.#parents.set(parent.uid, parent));
+    for (const post of data.posts) {
+      if (!this.#posts.has(post.uid)) {
+        this.#createPost(post).render("beforeend");
+        this.#newestTimestamp ??= Date.parse(post.created_at);
+      }
+    }
+    this.#seenCursors.add(this.#cursor);
     ({ cursor: this.#cursor, hasMore: this.#hasMore } = nextCursor(
       this.#cursor,
       data,
+      this.#seenCursors,
     ));
 
     if (!this.#list.children.length) {

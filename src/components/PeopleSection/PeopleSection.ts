@@ -28,8 +28,9 @@ export interface PeoplePage {
 export interface PeopleSectionConfig {
   title: string;
   actions: PersonAction[];
+  emptyMessage?: string;
   load: (cursor: number) => Promise<ApiResult<PeoplePage>>;
-  onAction: (action: string, person: ShortProfile) => void;
+  onAction?: (action: string, person: ShortProfile) => void;
 }
 
 const MORE_ERROR = "Не удалось загрузить, попробуйте ещё раз";
@@ -44,6 +45,7 @@ function template(title: string): string {
     <section class="people people_hidden">
       <h2 class="people__title">${escapeHtml(title)}</h2>
       <ul class="people__list"></ul>
+      <p class="people__empty" role="status" hidden></p>
       <p class="people__error" role="alert"></p>
       <button class="people__more people__more_hidden" type="button">Смотреть еще</button>
     </section>
@@ -65,8 +67,8 @@ function itemTemplate(person: ShortProfile, actions: PersonAction[]): string {
     )
     .join("");
   return `
-    <li class="people__item" data-id="${person.id}">
-      <a class="people__person" href="/profile/${person.id}" data-link draggable="false">
+    <li class="people__item" data-uid="${escapeHtml(person.uid)}">
+      <a class="people__person" href="/profile/${encodeURIComponent(person.uid)}" data-link draggable="false">
         ${avatarTemplate("people", name, person.avatar_urls ?? "")}
         <span class="people__name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
       </a>
@@ -84,8 +86,9 @@ export class PeopleSection {
   #element!: HTMLElement;
   #list!: HTMLElement;
   #error!: HTMLElement;
+  #empty!: HTMLElement;
   #more!: HTMLButtonElement;
-  #people = new Map<number, ShortProfile>();
+  #people = new Map<string, ShortProfile>();
   #cursor = 0;
   #hasMore = false;
 
@@ -112,8 +115,10 @@ export class PeopleSection {
   render(): void {
     this.#parent.insertAdjacentHTML("beforeend", template(this.#config.title));
     this.#element = this.#parent.lastElementChild as HTMLElement;
+    this.#element.classList.toggle("people_hidden", !this.#config.emptyMessage);
     this.#list = this.#element.querySelector(".people__list") as HTMLElement;
     this.#error = this.#element.querySelector(".people__error") as HTMLElement;
+    this.#empty = this.#element.querySelector(".people__empty") as HTMLElement;
     this.#more = this.#element.querySelector(
       ".people__more",
     ) as HTMLButtonElement;
@@ -123,10 +128,10 @@ export class PeopleSection {
       const button = (event.target as Element).closest<HTMLButtonElement>(
         "[data-action]",
       );
-      const id = Number(button?.closest<HTMLElement>("[data-id]")?.dataset.id);
-      const person = this.#people.get(id);
+      const uid = button?.closest<HTMLElement>("[data-uid]")?.dataset.uid;
+      const person = uid ? this.#people.get(uid) : undefined;
       if (button && person) {
-        this.#config.onAction(button.dataset.action ?? "", person);
+        this.#config.onAction?.(button.dataset.action ?? "", person);
       }
     });
   }
@@ -137,24 +142,36 @@ export class PeopleSection {
    */
   async load(): Promise<number> {
     this.#more.disabled = true;
+    this.#empty.hidden = !this.#config.emptyMessage || this.count > 0;
+    this.#empty.textContent = "Загружаем список…";
     this.setError("");
     const response = await this.#config.load(this.#cursor);
     this.#more.disabled = false;
+    this.#empty.hidden = true;
     const { status, data } = response;
     if (status !== 200 || !data?.people) {
-      if (this.count > 0) {
+      if (this.count > 0 || this.#config.emptyMessage) {
         this.setError(MORE_ERROR);
+      }
+      if (this.#config.emptyMessage) {
+        this.#more.textContent = "Повторить загрузку";
+        this.#more.classList.remove("people__more_hidden");
       }
       return status;
     }
     data.people
-      .filter((person) => !this.#people.has(person.id))
+      .filter((person) => !this.#people.has(person.uid))
       .forEach((person) => this.#append(person, "beforeend"));
     ({ cursor: this.#cursor, hasMore: this.#hasMore } = nextOffset(
       this.#cursor,
       data,
     ));
     this.#update();
+    this.#more.textContent = "Смотреть ещё";
+    if (this.#config.emptyMessage && this.count === 0) {
+      this.#empty.textContent = this.#config.emptyMessage;
+      this.#empty.hidden = false;
+    }
     return status;
   }
 
@@ -178,11 +195,40 @@ export class PeopleSection {
   }
 
   /**
+   * Обновляет уже открытые страницы списка по результату фоновой проверки.
+   * @param people Люди из ответа бэка в порядке выдачи.
+   * @param pageSize Размер первой страницы.
+   * @param hasMore Есть ли люди за пределами полученного списка.
+   */
+  sync(people: ShortProfile[], pageSize: number, hasMore: boolean): void {
+    if (this.#more.disabled || this.#list.querySelector("button:disabled")) {
+      return;
+    }
+    const limit = Math.max(this.#cursor, pageSize);
+    if (hasMore && people.length < limit) {
+      return;
+    }
+    const visible = people.slice(0, limit);
+    const previous = [...this.#people.keys()];
+    if (
+      previous.length !== visible.length ||
+      visible.some(({ uid }, index) => uid !== previous[index])
+    ) {
+      this.#people.clear();
+      this.#list.replaceChildren();
+      visible.forEach((person) => this.#append(person, "beforeend"));
+    }
+    this.#cursor = visible.length;
+    this.#hasMore = hasMore || people.length > visible.length;
+    this.#update();
+  }
+
+  /**
    * Добавляет человека в начало, например после принятой заявки. Смещение сдвигается, чтобы следующая страница не повторила его.
    * @param person Краткий профиль.
    */
   prepend(person: ShortProfile): void {
-    if (this.#people.has(person.id)) {
+    if (this.#people.has(person.uid)) {
       return;
     }
     this.#append(person, "afterbegin");
@@ -192,25 +238,25 @@ export class PeopleSection {
 
   /**
    * Убирает человека из списка. Смещение сдвигается назад, чтобы следующая страница никого не пропустила.
-   * @param id Id профиля.
+   * @param uid UUID профиля.
    */
-  remove(id: number): void {
-    if (!this.#people.delete(id)) {
+  remove(uid: string): void {
+    if (!this.#people.delete(uid)) {
       return;
     }
-    this.#list.querySelector(`[data-id="${id}"]`)?.remove();
+    this.#list.querySelector(`[data-uid="${CSS.escape(uid)}"]`)?.remove();
     this.#cursor = Math.max(0, this.#cursor - 1);
     this.#update();
   }
 
   /**
    * Блокирует кнопки строки на время запроса.
-   * @param id Id профиля.
+   * @param uid UUID профиля.
    * @param isBusy Идёт ли запрос.
    */
-  setBusy(id: number, isBusy: boolean): void {
+  setBusy(uid: string, isBusy: boolean): void {
     this.#list
-      .querySelectorAll<HTMLButtonElement>(`[data-id="${id}"] button`)
+      .querySelectorAll<HTMLButtonElement>(`[data-uid="${CSS.escape(uid)}"] button`)
       .forEach((button) => (button.disabled = isBusy));
   }
 
@@ -223,13 +269,13 @@ export class PeopleSection {
   }
 
   /**
-   * Добавляет строку человека и запоминает его в кеше людей, чтобы его страница сразу знала имя. Сломанная аватарка заменяется буквой.
+   * Добавляет строку человека и запоминает его в кеше людей, чтобы его страница сразу знала имя.
    * @param person Короткий профиль.
    * @param position В начало или в конец списка.
    */
   #append(person: ShortProfile, position: InsertPosition): void {
-    this.#people.set(person.id, person);
-    people.remember(person.id, {
+    this.#people.set(person.uid, person);
+    people.remember(person.uid, {
       name: displayName(person),
       avatarUrl: person.avatar_urls ?? "",
     });
@@ -237,12 +283,6 @@ export class PeopleSection {
       position,
       itemTemplate(person, this.#config.actions),
     );
-    const item =
-      position === "afterbegin"
-        ? this.#list.firstElementChild
-        : this.#list.lastElementChild;
-    const image = item?.querySelector(".people__avatar-image");
-    image?.addEventListener("error", () => image.remove());
   }
 
   /**
@@ -251,7 +291,7 @@ export class PeopleSection {
   #update(): void {
     this.#element.classList.toggle(
       "people_hidden",
-      this.count === 0 && !this.#hasMore,
+      this.count === 0 && !this.#hasMore && !this.#config.emptyMessage,
     );
     this.#more.classList.toggle("people__more_hidden", !this.#hasMore);
   }

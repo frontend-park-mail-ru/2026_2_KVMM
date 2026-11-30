@@ -65,7 +65,6 @@ const ACTIONS: Record<LoginMode, string> = {
   code: '<button class="button button_primary" type="submit">Отправить код</button>',
 };
 
-const ACCOUNT_NOT_FOUND = "Аккаунт с такой почтой не найден";
 const CODE_FLOW = {
   purpose: "login" as const,
   next: "/feed",
@@ -84,7 +83,7 @@ function template(mode: LoginMode): string {
       ${logoTemplate("auth-card__logo")}
       <form class="auth-card__form" novalidate>
         <div class="auth-card__group">
-          <p class="auth-card__title">С возвращением</p>
+          <h1 class="auth-card__title">С возвращением</h1>
           ${modeSwitchTemplate("Войти по", MODES, mode, "auth-card__mode")}
           <div class="auth-card__fields"></div>
           <p class="auth-card__server-error" role="alert"></p>
@@ -261,7 +260,7 @@ export class LoginPage {
   }
 
   /**
-   * Отправляет код входа на email и открывает экран кода. Неизвестный email — ошибка под полем.
+   * Отправляет код входа на email и открывает экран кода. Есть ли аккаунт с этим email, бэк не сообщает, чтобы адреса нельзя было перебирать: на неизвестный письмо просто не придёт.
    */
   async #submitCode(): Promise<void> {
     this.#serverError.textContent = "";
@@ -281,10 +280,6 @@ export class LoginPage {
     if (response.status === 200) {
       signupDraft.setPendingEmail(email, CODE_FLOW);
       this.#router.navigate("/login/code");
-      return;
-    }
-    if (response.status === 401) {
-      field.setError(ACCOUNT_NOT_FOUND);
       return;
     }
     if (response.status === 400) {

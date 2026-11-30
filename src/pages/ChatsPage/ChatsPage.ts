@@ -43,15 +43,15 @@ function previewText(chat: Chat): string {
 /**
  * Строка чата: аватар и имя собеседника, последнее сообщение и его дата. Вся строка — ссылка в диалог.
  * @param chat Чат.
- * @param myId id текущего пользователя.
+ * @param myUid UUID текущего пользователя.
  * @returns Разметка строки.
  */
-function rowTemplate(chat: Chat, myId: number): string {
-  const { name, avatarPath } = partnerView(chatPartner(chat, myId));
+function rowTemplate(chat: Chat, myUid: string): string {
+  const { name, avatarPath } = partnerView(chatPartner(chat, myUid));
   const date = chat.last_message?.created_at ?? chat.created_at;
   return `
-    <li class="chat-list__item" data-id="${chat.id}">
-      <a class="chat-list__link" href="/chats/${chat.id}" data-link draggable="false">
+    <li class="chat-list__item" data-uid="${escapeHtml(chat.uid)}">
+      <a class="chat-list__link" href="/chats/${encodeURIComponent(chat.uid)}" data-link draggable="false">
         <span class="chat-list__person">
           ${avatarTemplate("chat-list", name, avatarPath)}
           <span class="chat-list__name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
@@ -71,8 +71,9 @@ export class ChatsPage {
   #router: Router;
   #list!: HTMLElement;
   #status!: HTMLElement;
+  #retry!: HTMLButtonElement;
   #suggestions!: PeopleSection;
-  #chats = new Map<number, Chat>();
+  #chats = new Map<string, Chat>();
   #unsubscribe: (() => void) | null = null;
   #isDestroyed = false;
 
@@ -96,13 +97,16 @@ export class ChatsPage {
         <section class="chat-list">
           <h1 class="chat-list__title">Ваши чаты</h1>
           <ul class="chat-list__items"></ul>
-          <p class="chat-list__status">${MESSAGES.loading}</p>
+          <p class="chat-list__status chat-list__status_loading" role="status">${MESSAGES.loading}</p>
+          <button class="button button_outline chat-list__retry" type="button" hidden>Повторить загрузку</button>
         </section>
       `,
     );
     const card = main.lastElementChild as HTMLElement;
     this.#list = card.querySelector(".chat-list__items") as HTMLElement;
     this.#status = card.querySelector(".chat-list__status") as HTMLElement;
+    this.#retry = card.querySelector(".chat-list__retry") as HTMLButtonElement;
+    this.#retry.addEventListener("click", () => this.#router.navigate("/chats", true));
     this.#list.addEventListener(
       "error",
       (event) => {
@@ -162,22 +166,25 @@ export class ChatsPage {
     if (this.#isDestroyed) {
       return;
     }
+    this.#status.classList.remove("chat-list__status_loading");
     if (status === 401) {
       this.#goToLogin();
       return;
     }
     if (status !== 200 || !data) {
       this.#status.textContent = MESSAGES.error;
+      this.#retry.hidden = false;
       return;
     }
-    this.#chats = new Map(data.map((chat) => [chat.id, chat]));
+    this.#chats = new Map(data.map((chat) => [chat.uid, chat]));
+    this.#retry.hidden = true;
     this.#renderList();
-    chatSocket.refresh(data.map((chat) => chat.id));
+    chatSocket.refresh(data.map((chat) => chat.uid));
     if (data.length) {
       this.#status.textContent = "";
       return;
     }
-    this.#status.textContent = MESSAGES.empty;
+    this.#status.textContent = MESSAGES.loading;
     const suggestionsStatus = await this.#suggestions.load();
     if (this.#isDestroyed) {
       return;
@@ -186,21 +193,19 @@ export class ChatsPage {
       this.#goToLogin();
       return;
     }
-    if (this.#suggestions.count === 0) {
-      this.#status.textContent = MESSAGES.alone;
-    }
+    this.#status.textContent = this.#chats.size ? "" : this.#suggestions.count ? MESSAGES.empty : MESSAGES.alone;
   }
 
   /**
    * Перерисовывает список, свежие чаты сверху.
    */
   #renderList(): void {
-    const myId = user.profile?.id ?? 0;
+    const myUid = user.profile?.uid ?? "";
     const chats = [...this.#chats.values()].sort(
       (a, b) => chatActivity(b) - chatActivity(a),
     );
     this.#list.innerHTML = chats
-      .map((chat) => rowTemplate(chat, myId))
+      .map((chat) => rowTemplate(chat, myUid))
       .join("");
   }
 
@@ -212,7 +217,7 @@ export class ChatsPage {
     if (event.type !== "message") {
       return;
     }
-    const chat = this.#chats.get(event.chat_id);
+    const chat = this.#chats.get(event.chat_uid);
     if (!chat) {
       this.#load();
       return;
@@ -227,20 +232,20 @@ export class ChatsPage {
    */
   async #write(person: ShortProfile): Promise<void> {
     this.#suggestions.setError("");
-    this.#suggestions.setBusy(person.id, true);
-    const response = await openChat(person.id);
+    this.#suggestions.setBusy(person.uid, true);
+    const response = await openChat(person.uid);
     if (this.#isDestroyed) {
       return;
     }
-    this.#suggestions.setBusy(person.id, false);
+    this.#suggestions.setBusy(person.uid, false);
     if (response.status === 401) {
       this.#goToLogin();
       return;
     }
-    if (!response.data?.id) {
+    if (!response.data?.uid) {
       this.#suggestions.setError(serverErrorMessage(response));
       return;
     }
-    this.#router.navigate(`/chats/${response.data.id}`);
+    this.#router.navigate(`/chats/${encodeURIComponent(response.data.uid)}`);
   }
 }

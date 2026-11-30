@@ -10,7 +10,7 @@ const API_URL = "/api";
  * Профиль пользователя в ответах бэкенда.
  */
 export interface Profile {
-  id: number;
+  uid: string;
   nickname: string;
   email?: string;
   phone_number?: string;
@@ -20,6 +20,9 @@ export interface Profile {
   gender?: string;
   birthday?: string;
   bio?: string;
+  city?: string;
+  education?: string;
+  workplace?: string;
   avatar_urls?: string[];
   created_at: string;
 }
@@ -37,14 +40,17 @@ export interface PostAuthor {
  * Пост ленты.
  */
 export interface Post {
-  id: number;
+  uid: string;
   post_text?: string;
-  author_profile_id?: number;
+  author_profile_uid?: string;
+  author_community_uid?: string;
+  repost_from?: string;
   author: PostAuthor;
   created_at: string;
   comments_count: number;
   reposts_count: number;
   likes_count: number;
+  is_liked_by_me: boolean;
   media_count: number;
   media_urls?: string[];
 }
@@ -52,26 +58,71 @@ export interface Post {
 /**
  * Страница ленты с курсором следующей страницы.
  */
-export interface FeedResponse {
-  posts: Post[];
-  cursor: number;
+interface CursorPage {
+  cursor?: string;
   limit: number;
   has_more: boolean;
-  next_cursor?: number;
+  next_cursor?: string;
+}
+
+/** Результаты поиска с курсором, который возвращает сервер. */
+interface SearchProfilesResponse extends CursorPage {
+  profiles: ShortProfile[];
+}
+
+interface SearchCommunitiesResponse extends CursorPage {
+  communities: Community[];
+}
+
+/**
+ * Страница ленты.
+ */
+export interface FeedResponse extends CursorPage {
+  posts: Post[];
+  parents?: Post[] | null;
+}
+
+export interface RepostResponse {
+  post: Post;
+  parents?: Post[] | null;
 }
 
 /**
  * Страница постов одного пользователя.
  */
 export interface UserPostsResponse extends FeedResponse {
-  profile_id: number;
+  profile_uid: string;
+}
+
+/** Карточка сообщества с публичным UUID. */
+export interface Community {
+  uid: string;
+  community_name: string;
+  bio: string;
+  avatar_url?: string;
+  subscribers_count: number;
+  is_subscribed: boolean;
+}
+
+/** Сообщество с правами текущего пользователя. */
+export interface CommunityDetails extends Community {
+  can_edit: boolean;
+  can_delete: boolean;
+}
+
+/** Страница списка сообществ со смещением. */
+export interface CommunitiesResponse {
+  communities: Community[];
+  offset: number;
+  limit: number;
+  has_more: boolean;
 }
 
 /**
  * Краткий профиль человека в списках друзей: имя и текущая аватарка.
  */
 export interface ShortProfile {
-  id: number;
+  uid: string;
   nickname: string;
   profile_name?: string;
   surname?: string;
@@ -79,47 +130,53 @@ export interface ShortProfile {
   avatar_urls?: string;
 }
 
+export interface CommunityMember extends ShortProfile {
+  role: "owner" | "admin" | "moderator" | "member";
+}
+
 /**
- * Личный чат. Из участников берём только короткий профиль: остальные поля бэк отдавать не должен.
+ * Участник чата. Бэк присылает профиль целиком, а аватарку — списком из одной последней. Фронт берёт только имя и аватарку.
+ */
+export interface ChatParticipant {
+  uid: string;
+  nickname: string;
+  profile_name?: string;
+  surname?: string;
+  patronymic?: string;
+  avatar_urls?: string[];
+}
+
+/**
+ * Личный чат с участниками и последним сообщением.
  */
 export interface Chat {
-  id: number;
-  participants?: ShortProfile[];
+  uid: string;
+  participants?: ChatParticipant[];
   last_message?: ChatMessage;
   streak_days: number;
   created_at: string;
 }
 
 /**
- * Страница списка чатов, новые сначала. next_cursor — id последнего чата.
+ * Страница списка чатов, новые сначала. next_cursor — UUID последнего чата.
  */
-export interface ChatsResponse {
+export interface ChatsResponse extends CursorPage {
   chats: Chat[];
-  cursor: number;
-  limit: number;
-  has_more: boolean;
-  next_cursor?: number;
 }
 
 /**
  * Страница сообщений чата, новые сначала. parents — сообщения, на которые есть ответы или репосты.
  */
-export interface MessagesResponse {
+export interface MessagesResponse extends CursorPage {
   messages: ChatMessage[];
   parents: ChatMessage[];
-  chat_id: number;
-  cursor: number;
-  limit: number;
-  has_more: boolean;
-  next_cursor?: number;
+  chat_uid: string;
 }
 
 /**
- * Связь с другим человеком: master отправил запрос, slave получил. profile — вторая сторона.
+ * Связь с другим человеком. profile — вторая сторона.
  */
 export interface Relationship {
-  profile_id_master: number;
-  profile_id_slave: number;
   profile: ShortProfile;
   relationships_status: "request" | "accepted" | "canceled";
   relationships_type: string;
@@ -197,13 +254,16 @@ export interface ProfileUpdate {
   gender?: string;
   birthday?: string;
   bio?: string;
+  city?: string;
+  education?: string;
+  workplace?: string;
 }
 
 /**
  * Загруженная аватарка.
  */
 export interface Avatar {
-  id: number;
+  uid: string;
   url: string;
   created_at: string;
 }
@@ -211,27 +271,31 @@ export interface Avatar {
 interface RequestOptions {
   body?: unknown;
   csrf?: boolean;
+  cache?: RequestCache;
+  signal?: AbortSignal;
 }
 
 /**
  * Запрос к бэку с cookie сессии. Тело-объект уходит как JSON, FormData — как есть. CSRF-токен добавляется к изменяющим запросам и к тем GET, где его требует бэк. Сетевую ошибку превращает в status 0 и сообщает модулю сети, есть ли связь.
  * @param method HTTP-метод.
  * @param path Путь после /api.
- * @param options Тело запроса и нужен ли CSRF-токен.
+ * @param options Тело запроса, CSRF, режим кеширования и отмена.
  * @param options.body Тело: объект или FormData.
  * @param options.csrf Добавить ли X-CSRF-Token; по умолчанию — для всех, кроме GET.
+ * @param options.cache Режим кеширования браузера.
+ * @param options.signal Сигнал отмены запроса.
  * @returns Статус и разобранный JSON или null.
  */
 async function request<T>(
   method: string,
   path: string,
-  { body, csrf = method !== "GET" }: RequestOptions = {},
+  { body, csrf = method !== "GET", cache, signal }: RequestOptions = {},
 ): Promise<ApiResult<T>> {
   const headers: Record<string, string> = {};
   if (csrf && user.csrfToken) {
     headers["X-CSRF-Token"] = user.csrfToken;
   }
-  const options: RequestInit = { method, credentials: "include", headers };
+  const options: RequestInit = { method, credentials: "include", headers, cache, signal };
 
   if (body instanceof FormData) {
     options.body = body;
@@ -244,7 +308,9 @@ async function request<T>(
   try {
     response = await fetch(`${API_URL}${path}`, options);
   } catch {
-    network.report(null);
+    if (!signal?.aborted) {
+      network.report(null);
+    }
     return { status: 0, data: null };
   }
   network.report(response);
@@ -262,7 +328,51 @@ async function request<T>(
  */
 export function isSession(data: unknown): data is Session {
   const session = data as Session | null;
-  return Boolean(session?.profile && typeof session.csrf_token === "string");
+  return Boolean(
+    typeof session?.profile?.uid === "string" &&
+      session.profile.uid &&
+      typeof session.csrf_token === "string",
+  );
+}
+
+/**
+ * Параметры страницы постов. Для первой страницы бэк ждёт запрос без курсора.
+ * @param cursor Курсор из предыдущего ответа или пустая строка.
+ * @param limit Размер страницы.
+ * @param profileUid UUID автора для списка постов профиля.
+ * @returns Параметры запроса.
+ */
+function postPageQuery(
+  cursor: string,
+  limit: number,
+  profileUid?: string,
+): URLSearchParams {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (cursor) {
+    params.set("cursor", cursor);
+  }
+  if (profileUid) {
+    params.set("profile_uid", profileUid);
+  }
+  return params;
+}
+
+/**
+ * Строит параметры поискового запроса.
+ * @param query Текст поиска.
+ * @param cursor Курсор из выдачи или пустая строка для первой страницы.
+ * @param limit Максимальное число результатов, если серверный размер страницы нужно изменить.
+ * @returns Параметры запроса.
+ */
+function searchQuery(query: string, cursor: string, limit?: number): URLSearchParams {
+  const params = new URLSearchParams({ q: query });
+  if (limit !== undefined) {
+    params.set("limit", String(limit));
+  }
+  if (cursor) {
+    params.set("cursor", cursor);
+  }
+  return params;
 }
 
 /**
@@ -275,10 +385,90 @@ export const api = {
   register: (fields: RegisterFields) =>
     request<Session>("POST", "/auth/register", { body: fields }),
   logout: () => request<null>("POST", "/auth/logout"),
-  feed: (cursor: number, limit: number) =>
-    request<FeedResponse>("GET", `/feed?cursor=${cursor}&limit=${limit}`),
-  updateProfile: (fields: ProfileUpdate) =>
-    request<Profile>("PATCH", "/profile/update", { body: fields }),
+  feed: (cursor: string, limit: number) =>
+    request<FeedResponse>("GET", `/feed?${postPageQuery(cursor, limit)}`),
+  searchProfiles: (query: string, cursor: string, signal: AbortSignal, limit?: number) =>
+    request<SearchProfilesResponse>("GET", `/profiles/search?${searchQuery(query, cursor, limit)}`, { cache: "no-store", signal }),
+  searchCommunities: (query: string, cursor: string, signal: AbortSignal, limit?: number) =>
+    request<SearchCommunitiesResponse>("GET", `/communities/search?${searchQuery(query, cursor, limit)}`, { cache: "no-store", signal }),
+  communities: (offset: number, limit: number) =>
+    request<CommunitiesResponse>("GET", `/communities?offset=${offset}&limit=${limit}`),
+  popularCommunities: (offset: number, limit: number) =>
+    request<CommunitiesResponse>("GET", `/communities/popular?offset=${offset}&limit=${limit}`),
+  popularProfiles: (offset: number, limit: number) =>
+    request<{ profiles: ShortProfile[]; offset: number; limit: number; has_more: boolean }>(
+      "GET", `/profiles/popular?offset=${offset}&limit=${limit}`,
+    ),
+  communitySubscriptions: (offset: number, limit: number) =>
+    request<CommunitiesResponse>("GET", `/communities/subscriptions?offset=${offset}&limit=${limit}`, { cache: "no-store" }),
+  community: (uid: string) =>
+    request<CommunityDetails>("GET", `/communities/${encodeURIComponent(uid)}`, { cache: "no-store" }),
+  createCommunity: (name: string, bio: string) =>
+    request<Community>("POST", "/communities", { body: { community_name: name, bio } }),
+  updateCommunity: (uid: string, name: string, bio: string) =>
+    request<Community>("PATCH", `/communities/${encodeURIComponent(uid)}`, { body: { community_name: name, bio } }),
+  deleteCommunity: (uid: string) =>
+    request<unknown>("DELETE", `/communities/${encodeURIComponent(uid)}`),
+  setCommunitySubscription: (uid: string, subscribed: boolean) =>
+    request<unknown>(subscribed ? "POST" : "DELETE", `/communities/${encodeURIComponent(uid)}/subscribe`),
+  uploadCommunityAvatar: (uid: string, file: File) => {
+    const body = new FormData();
+    body.set("avatar", file);
+    return request<Avatar>("POST", `/communities/${encodeURIComponent(uid)}/avatar`, { body });
+  },
+  communityMembers: (uid: string, q: string, offset: number) => {
+    const params = new URLSearchParams({ q, offset: String(offset), limit: "20" });
+    return request<{ members: CommunityMember[]; has_more: boolean }>(
+      "GET", `/communities/${encodeURIComponent(uid)}/members?${params}`, { cache: "no-store" },
+    );
+  },
+  setCommunityAdmin: (uid: string, profileUid: string, grant: boolean) =>
+    request<unknown>(grant ? "POST" : "DELETE", `/communities/${encodeURIComponent(uid)}/admins`, {
+      body: { profile_uid: profileUid },
+    }),
+  communityPosts: (uid: string, cursor: string, limit: number) => {
+    const params = postPageQuery(cursor, limit);
+    params.set("community_uid", uid);
+    return request<FeedResponse>("GET", `/community-posts/list?${params}`);
+  },
+  suggestCommunityPost: (communityUid: string, text: string) =>
+    request<Post>("POST", "/community-posts/suggestions", {
+      body: { community_uid: communityUid, post_text: text },
+    }),
+  communitySuggestions: (uid: string, cursor: string, limit: number) => {
+    const params = postPageQuery(cursor, limit);
+    params.set("community_uid", uid);
+    return request<FeedResponse>("GET", `/community-posts/suggestions?${params}`, { cache: "no-store" });
+  },
+  approveCommunitySuggestion: (communityUid: string, postUid: string) => {
+    const params = new URLSearchParams({ community_uid: communityUid, post_uid: postUid });
+    return request<Post>("PATCH", `/community-posts/suggestions/approve?${params}`);
+  },
+  rejectCommunitySuggestion: (communityUid: string, postUid: string) => {
+    const params = new URLSearchParams({ community_uid: communityUid, post_uid: postUid });
+    return request<unknown>("DELETE", `/community-posts/suggestions/reject?${params}`);
+  },
+  repost: (postUid: string) =>
+    request<RepostResponse>("POST", "/posts/repost", { body: { repost_from: postUid } }),
+  saveCommunityPost: (communityUid: string, text: string, postUid?: string) =>
+    request<Post>(postUid ? "PATCH" : "POST", postUid ? "/community-posts/update" : "/community-posts/create", {
+      body: { community_uid: communityUid, post_uid: postUid, post_text: text },
+    }),
+  deleteCommunityPost: (communityUid: string, postUid: string) => {
+    const params = new URLSearchParams({ community_uid: communityUid, post_uid: postUid });
+    return request<unknown>("DELETE", `/community-posts/delete?${params}`);
+  },
+  updateProfile: async (fields: ProfileUpdate): Promise<ApiResult<Profile>> => {
+    const names = Object.keys(fields);
+    if (names.length && names.every((name) => ["city", "education", "workplace"].includes(name))) {
+      const current = await request<Session>("GET", "/auth/me", { cache: "no-store" });
+      if (current.status !== 200 || !isSession(current.data)) {
+        return { status: current.status, data: null };
+      }
+      fields = { ...fields, bio: current.data.profile.bio ?? "" };
+    }
+    return request<Profile>("PATCH", "/profile/update", { body: fields });
+  },
   uploadAvatar: (file: File) => {
     const form = new FormData();
     form.append("avatar", file);
@@ -308,22 +498,36 @@ export const api = {
     request<Profile>("POST", "/auth/email/confirm", {
       body: { email, code },
     }),
-  profileById: (profileId: number) =>
-    request<Profile>("GET", `/profile/search?profile_id=${profileId}`),
-  userPosts: (profileId: number, cursor: number, limit: number) =>
+  profileByUid: (profileUid: string) =>
+    request<Profile>(
+      "GET",
+      `/profiles/find?uid=${encodeURIComponent(profileUid)}`,
+    ),
+  userPosts: (profileUid: string, cursor: string, limit: number) =>
     request<UserPostsResponse>(
       "GET",
-      `/posts/user?profile_id=${profileId}&cursor=${cursor}&limit=${limit}`,
+      `/posts/user?${postPageQuery(cursor, limit, profileUid)}`,
+    ),
+  postsRuntime: (signal: AbortSignal) =>
+    request<{ max_text_length: number; likes_enabled: boolean } & Record<string, unknown>>(
+      "GET", "/posts/runtime", { cache: "no-store", signal },
     ),
   createPost: (text: string) =>
     request<Post>("POST", "/posts/create", { body: { post_text: text } }),
-  updatePost: (postId: number, text: string) =>
+  updatePost: (postUid: string, text: string) =>
     request<Post>("PATCH", "/posts/update", {
-      body: { post_id: postId, post_text: text },
+      body: { post_uid: postUid, post_text: text },
     }),
-  deletePost: (postId: number) =>
-    request<null>("DELETE", `/posts/delete?post_id=${postId}`),
-  avatars: () => request<{ avatars: Avatar[] }>("GET", "/profile/avatars"),
+  deletePost: (postUid: string) =>
+    request<null>(
+      "DELETE",
+      `/posts/delete?post_uid=${encodeURIComponent(postUid)}`,
+    ),
+  likePost: (postUid: string) =>
+    request<unknown>("PUT", `/posts/${encodeURIComponent(postUid)}/like`),
+  unlikePost: (postUid: string) =>
+    request<unknown>("DELETE", `/posts/${encodeURIComponent(postUid)}/like`),
+  avatars: () => request<{ avatars: Avatar[] }>("GET", "/profile/avatars", { cache: "no-store" }),
   friends: (cursor: number) =>
     request<RelationshipsResponse>(
       "GET",
@@ -344,33 +548,38 @@ export const api = {
       "GET",
       `/relationships/suggestions?cursor=${cursor}`,
     ),
-  addFriend: (profileId: number) =>
+  addFriend: (profileUid: string) =>
     request<Relationship>("POST", "/relationships/create", {
-      body: { profile_id_slave: profileId, relationships_type: FRIENDSHIP },
+      body: { profile_uid_slave: profileUid, relationships_type: FRIENDSHIP },
     }),
-  acceptFriend: (profileId: number) =>
+  acceptFriend: (profileUid: string) =>
     request<Relationship>("PATCH", "/relationships/accept", {
-      body: { profile_id: profileId, relationships_type: FRIENDSHIP },
+      body: { profile_uid: profileUid, relationships_type: FRIENDSHIP },
     }),
-  removeFriend: (profileId: number) =>
+  removeFriend: (profileUid: string) =>
     request<Relationship>("DELETE", "/relationships/cancle", {
-      body: { profile_id: profileId, relationships_type: FRIENDSHIP },
+      body: { profile_uid: profileUid, relationships_type: FRIENDSHIP },
     }),
-  deleteAvatar: (avatarId: number) =>
-    request<null>("DELETE", `/profile/avatars/${avatarId}`),
-  chats: (cursor: number) =>
-    request<ChatsResponse>("GET", `/chats/list?cursor=${cursor}`, {
-      csrf: true,
-    }),
-  chatMessages: (chatId: number, cursor: number) =>
-    request<MessagesResponse>(
+  deleteAvatar: (avatarUid: string) =>
+    request<unknown>("DELETE", `/profile/avatars/${encodeURIComponent(avatarUid)}`),
+  chats: (cursor: string) =>
+    request<ChatsResponse>(
       "GET",
-      `/chats/messages?chat_id=${chatId}&cursor=${cursor}`,
+      cursor ? `/chats/list?cursor=${encodeURIComponent(cursor)}` : "/chats/list",
       { csrf: true },
     ),
-  createChat: (profileId: number) =>
+  chatMessages: (chatUid: string, cursor: string) => {
+    const params = new URLSearchParams({ chat_uid: chatUid });
+    if (cursor) {
+      params.set("cursor", cursor);
+    }
+    return request<MessagesResponse>("GET", `/chats/messages?${params}`, {
+      csrf: true,
+    });
+  },
+  createChat: (profileUid: string) =>
     request<Chat>("POST", "/chats/create", {
-      body: { profile_id: profileId },
+      body: { profile_uid: profileUid },
     }),
   mediaUrl: (path: string) => `${path}`,
 };

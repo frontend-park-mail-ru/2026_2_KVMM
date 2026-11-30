@@ -59,6 +59,10 @@
     user-select: none;
   }
 
+  &__avatar_image {
+    color: transparent;
+  }
+
   &__avatar-image {
     position: absolute;
     inset: 0;
@@ -80,7 +84,8 @@
 
   &__header {
     display: flex;
-    align-self: center;
+    align-items: center;
+    gap: 12px;
     flex-shrink: 0;
     max-width: 100%;
     min-height: 72px;
@@ -114,6 +119,36 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  &__back {
+    display: grid;
+    flex: 0 0 44px;
+    min-height: 44px;
+    place-items: center;
+    border-radius: var(--radius-round);
+    color: var(--color-link);
+
+    &:hover {
+      background: var(--color-field);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-primary);
+    }
+  }
+
+  &__reply,
+  &__retry {
+    color: var(--color-link);
+    font: var(--font-caption);
+  }
+
+  &__presence {
+    margin-left: auto;
+    color: var(--color-text-secondary);
+    font: var(--font-caption);
+    text-align: right;
   }
 
   &__messages {
@@ -171,6 +206,51 @@
     font: var(--font-caption);
   }
 
+  &__message-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+
+  &__retry {
+    align-self: center;
+    margin: 8px 0 auto;
+    padding: 8px;
+  }
+
+  &__quote,
+  &__reply-draft {
+    margin: 0;
+    padding: 8px 12px;
+    border-inline-start: 3px solid var(--color-primary);
+    border-radius: var(--radius-field);
+    background: var(--color-page);
+    font: var(--font-caption);
+    overflow-wrap: anywhere;
+  }
+
+  &__reply-draft:not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+
+    p {
+      overflow: hidden;
+      margin: 0;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    button {
+      flex: 0 0 32px;
+      min-height: 32px;
+      font-size: 20px;
+    }
+  }
+
   &__notice {
     max-width: 354px;
     margin: auto;
@@ -183,6 +263,10 @@
 
     &:empty {
       display: none;
+    }
+
+    &_loading {
+      animation: appear-late 0.2s ease-out 0.4s both;
     }
   }
 

@@ -7,6 +7,7 @@ import type {
 } from "../../modules/api";
 import type { Router } from "@nexly/router";
 import { user } from "../../modules/user";
+import { postRuntime } from "../../modules/postRuntime";
 import { registerFieldError, serverErrorMessage } from "../../modules/errors";
 import { displayName } from "../../modules/profileName";
 import { signupDraft } from "../../modules/signupDraft";
@@ -15,10 +16,11 @@ import { PostList } from "../../components/PostList/PostList";
 import { PostEditor } from "../../components/PostEditor/PostEditor";
 import { ProfileEditor } from "../../components/ProfileEditor/ProfileEditor";
 import type { ProfileChanges } from "../../components/ProfileEditor/ProfileEditor";
+import type { ProfileCardData } from "../../components/ProfileCard/ProfileCard";
 import { confirmDialog } from "../../components/Dialog/Dialog";
 import {
-  bindAvatarFallback,
   profileCardTemplate,
+  replaceProfileCard,
 } from "../../components/ProfileCard/ProfileCard";
 
 const MESSAGES = {
@@ -37,19 +39,28 @@ const EDIT_BUTTON =
   '<button class="button button_pill" type="button" data-action="edit-profile">Редактировать профиль</button>';
 
 /**
- * Карточка своего профиля с кнопкой «Редактировать профиль».
+ * Данные карточки своего профиля с кнопкой «Редактировать профиль».
  * @param profile Профиль.
- * @param avatarUrl Адрес аватарки или пустая строка.
- * @returns Разметка карточки.
+ * @param avatarPath Путь к аватарке, пустая строка — её нет, null — ещё не загружена.
+ * @returns Данные для карточки.
  */
-function cardTemplate(profile: Profile, avatarUrl: string): string {
-  return profileCardTemplate({
+function cardData(
+  profile: Profile,
+  avatarPath: string | null,
+): ProfileCardData {
+  return {
     name: displayName(profile),
-    avatarUrl,
+    nickname: profile.nickname,
+    email: profile.email,
+    phone_number: profile.phone_number,
+    avatarPath,
     bio: profile.bio,
     birthday: profile.birthday,
+    city: profile.city,
+    education: profile.education,
+    workplace: profile.workplace,
     actions: EDIT_BUTTON,
-  });
+  };
 }
 
 /**
@@ -62,7 +73,7 @@ export class ProfilePage {
   #profileEditor!: ProfileEditor;
   #editor!: PostEditor;
   #list!: PostList;
-  #avatarUrl = "";
+  #avatarPath: string | null = null;
   #isDestroyed = false;
 
   /**
@@ -80,7 +91,10 @@ export class ProfilePage {
   render(): void {
     const profile = user.profile as Profile;
     const main = new AppLayout(this.#parent, this.#router, "profile").render();
-    main.insertAdjacentHTML("beforeend", cardTemplate(profile, ""));
+    main.insertAdjacentHTML(
+      "beforeend",
+      profileCardTemplate(cardData(profile, this.#avatarPath)),
+    );
     this.#card = main.lastElementChild as HTMLElement;
     main.addEventListener("click", (event) => {
       if ((event.target as Element).closest('[data-action="edit-profile"]')) {
@@ -101,9 +115,10 @@ export class ProfilePage {
     this.#editor.render();
 
     this.#list = new PostList(main, {
-      load: (cursor, limit) => api.userPosts(profile.id, cursor, limit),
+      load: (cursor, limit) => api.userPosts(profile.uid, cursor, limit),
       messages: MESSAGES,
       onEdit: (post) => this.#editPost(post),
+      showNewReposts: true,
       onUnauthorized: () => this.#goToLogin(),
     });
     this.#list.render();
@@ -120,6 +135,7 @@ export class ProfilePage {
     this.#isDestroyed = true;
     this.#list?.destroy();
     this.#profileEditor?.destroy();
+    this.#editor?.destroy();
   }
 
   /**
@@ -135,14 +151,10 @@ export class ProfilePage {
    * @param profile Профиль.
    */
   #renderCard(profile: Profile): void {
-    this.#card.insertAdjacentHTML(
-      "afterend",
-      cardTemplate(profile, this.#avatarUrl),
+    this.#card = replaceProfileCard(
+      this.#card,
+      cardData(profile, this.#avatarPath),
     );
-    const card = this.#card.nextElementSibling as HTMLElement;
-    this.#card.remove();
-    this.#card = card;
-    bindAvatarFallback(card);
   }
 
   /**
@@ -175,15 +187,17 @@ export class ProfilePage {
   }
 
   /**
-   * Загружает текущую аватарку: /auth/me её не отдаёт, берём первую из списка аватарок.
+   * Загружает текущую аватарку: /auth/me её не отдаёт, берём первую из списка аватарок. До ответа круг пустой, без буквы, чтобы буква не сменялась картинкой.
    */
   async #loadAvatar(): Promise<void> {
     const { status, data } = await api.avatars();
-    const url = status === 200 ? data?.avatars?.[0]?.url : undefined;
-    if (this.#isDestroyed || !url) {
+    if (this.#isDestroyed) {
       return;
     }
-    this.#avatarUrl = api.mediaUrl(url);
+    this.#avatarPath = status === 200 ? (data?.avatars?.[0]?.url ?? "") : "";
+    if (status === 200) {
+      this.#list.setAuthorAvatar(this.#avatarPath);
+    }
     this.#renderCard(user.profile as Profile);
   }
 
@@ -196,7 +210,10 @@ export class ProfilePage {
     }
     this.#editor.close();
     this.#editor.hide(true);
-    this.#profileEditor.open(user.profile as Profile, this.#avatarUrl);
+    this.#profileEditor.open(
+      user.profile as Profile,
+      this.#avatarPath ? api.mediaUrl(this.#avatarPath) : "",
+    );
   }
 
   /**
@@ -294,7 +311,7 @@ export class ProfilePage {
     if (this.#isDestroyed) {
       return false;
     }
-    if (response.status === 200 && response.data?.id) {
+    if (response.status === 200 && response.data?.uid) {
       this.#applyProfile(response.data);
       this.#profileEditor.commit(response.data);
       return true;
@@ -315,7 +332,7 @@ export class ProfilePage {
     }
     const { data } = await api.avatars();
     const oldest = data?.avatars?.at(-1);
-    if (!oldest || (await api.deleteAvatar(oldest.id)).status !== 204) {
+    if (!oldest || (await api.deleteAvatar(oldest.uid)).status !== 204) {
       return response;
     }
     return api.uploadAvatar(file);
@@ -336,9 +353,10 @@ export class ProfilePage {
       return false;
     }
     if (response.status === 201 && response.data?.url) {
-      this.#avatarUrl = api.mediaUrl(response.data.url);
+      this.#avatarPath = response.data.url;
+      this.#list.setAuthorAvatar(this.#avatarPath);
       this.#renderCard(user.profile as Profile);
-      this.#profileEditor.setAvatar(this.#avatarUrl);
+      this.#profileEditor.setAvatar(api.mediaUrl(this.#avatarPath));
       return true;
     }
     if (response.status === 400 || response.status === 409) {
@@ -401,16 +419,28 @@ export class ProfilePage {
   async #save(text: string, post: PostData | null): Promise<void> {
     this.#editor.setBusy(true);
     const response = post
-      ? await api.updatePost(post.id, text)
+      ? await api.updatePost(post.uid, text)
       : await api.createPost(text);
     if (this.#isDestroyed) {
       return;
     }
+    const exceededLimit = response.status === 400 && response.data?.code === "post_text_too_long";
+    if (exceededLimit) {
+      await postRuntime.refresh();
+      if (this.#isDestroyed) {
+        return;
+      }
+    }
     this.#editor.setBusy(false);
+
+    if (exceededLimit) {
+      this.#editor.showLimitError();
+      return;
+    }
 
     const saved = response.data;
     const isSaved = post ? response.status === 200 : response.status === 201;
-    if (!isSaved || !saved?.id) {
+    if (!isSaved || !saved?.uid) {
       this.#showError(response);
       return;
     }
@@ -436,7 +466,7 @@ export class ProfilePage {
       return;
     }
     this.#editor.setBusy(true);
-    const response = await api.deletePost(post.id);
+    const response = await api.deletePost(post.uid);
     if (this.#isDestroyed) {
       return;
     }
@@ -445,7 +475,7 @@ export class ProfilePage {
       this.#showError(response);
       return;
     }
-    this.#list.remove(post.id);
+    this.#list.remove(post.uid);
     this.#editor.close();
   }
 }

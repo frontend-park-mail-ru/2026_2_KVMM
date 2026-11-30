@@ -43,3 +43,37 @@ input[type="checkbox"],
 input[type="file"] {
   cursor: inherit;
 }
+
+.scroll-top {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 3;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--color-track);
+  border-radius: var(--radius-round);
+  background: var(--color-surface);
+  color: var(--color-link);
+  font: 600 24px/1 "Inter", Arial, sans-serif;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
+
+  &:focus-visible {
+    outline: 2px solid var(--color-link);
+    outline-offset: 2px;
+  }
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+@keyframes appear-late {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}

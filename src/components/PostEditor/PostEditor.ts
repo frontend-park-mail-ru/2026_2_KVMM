@@ -1,5 +1,6 @@
 import type { Post as PostData } from "../../modules/api";
-import { MAX_LENGTH, validatePostText } from "../../modules/validation";
+import { postRuntime } from "../../modules/postRuntime";
+import { postTextLength, trimPostText, validatePostText } from "../../modules/validation";
 import { Input } from "../Input/Input";
 
 /**
@@ -7,7 +8,10 @@ import { Input } from "../Input/Input";
  */
 export interface PostEditorHandlers {
   onSubmit: (text: string, post: PostData | null) => void;
-  onDelete: (post: PostData) => void;
+  onDelete?: (post: PostData) => void;
+  maxTextLength?: number;
+  createLabel?: string;
+  submitLabel?: string;
 }
 
 const LABELS = { create: "Опубликовать", edit: "Изменить" };
@@ -22,6 +26,7 @@ function template(): string {
       <button class="button button_outline post-editor__open" type="button">Создать пост</button>
       <form class="post-editor__form post-editor__form_hidden" novalidate>
         <div class="post-editor__field"></div>
+        <p id="post-editor-count" class="post-editor__counter"></p>
         <p class="post-editor__error" role="alert"></p>
         <div class="post-editor__actions">
           <button class="button button_neutral" type="button" data-action="cancel">Отменить</button>
@@ -45,8 +50,10 @@ export class PostEditor {
   #actions!: HTMLElement;
   #submit!: HTMLButtonElement;
   #error!: HTMLElement;
+  #counter!: HTMLElement;
   #text!: Input;
   #post: PostData | null = null;
+  #stopLimitWatch?: () => void;
 
   /**
    * @param parent Контейнер формы.
@@ -66,6 +73,7 @@ export class PostEditor {
     this.#open = this.#element.querySelector(
       ".post-editor__open",
     ) as HTMLButtonElement;
+    this.#open.textContent = this.#handlers.createLabel ?? this.#open.textContent;
     this.#form = this.#element.querySelector(
       ".post-editor__form",
     ) as HTMLFormElement;
@@ -78,6 +86,9 @@ export class PostEditor {
     this.#error = this.#element.querySelector(
       ".post-editor__error",
     ) as HTMLElement;
+    this.#counter = this.#element.querySelector(
+      ".post-editor__counter",
+    ) as HTMLElement;
 
     this.#text = new Input(
       this.#element.querySelector(".post-editor__field") as HTMLElement,
@@ -85,18 +96,23 @@ export class PostEditor {
         name: "post_text",
         type: "textarea",
         placeholder: "Что у вас нового?",
-        attributes: { maxlength: MAX_LENGTH.post },
-        validate: validatePostText,
+        attributes: { "aria-describedby": "post-editor-count" },
+        validate: (value) => validatePostText(value, this.#limit),
       },
     );
     this.#text.render();
+    this.#updateCounter();
+    if (this.#handlers.maxTextLength === undefined) {
+      this.#stopLimitWatch = postRuntime.onChange(() => this.#updateCounter());
+    }
 
     this.#open.addEventListener("click", () => this.#show(null));
+    this.#form.addEventListener("input", () => this.#updateCounter());
     this.#form.addEventListener("submit", (event) => {
       event.preventDefault();
       this.setError("");
       if (this.#text.validate()) {
-        this.#handlers.onSubmit(this.#text.value.trim(), this.#post);
+        this.#handlers.onSubmit(trimPostText(this.#text.value), this.#post);
       }
     });
     this.#form.addEventListener("click", (event) => {
@@ -106,9 +122,14 @@ export class PostEditor {
       if (action === "cancel") {
         this.close();
       } else if (action === "delete" && this.#post) {
-        this.#handlers.onDelete(this.#post);
+        this.#handlers.onDelete?.(this.#post);
       }
     });
+  }
+
+  /** Освобождает подписку на изменения лимита. */
+  destroy(): void {
+    this.#stopLimitWatch?.();
   }
 
   /**
@@ -135,6 +156,7 @@ export class PostEditor {
     this.#post = null;
     this.#text.value = "";
     this.#text.setError("");
+    this.#updateCounter();
     this.setError("");
     this.setBusy(false);
     this.#form.classList.add("post-editor__form_hidden");
@@ -167,6 +189,30 @@ export class PostEditor {
     this.#text.setError(message);
   }
 
+  /** Показывает, что сервер отклонил отправленный текст по длине. */
+  showLimitError(): void {
+    const error = validatePostText(this.#text.value, this.#limit);
+    if (error) {
+      this.setFieldError(error);
+      return;
+    }
+    this.setError("Сервер отклонил отправленный текст по длине. Проверьте лимит и попробуйте снова.");
+  }
+
+  #updateCounter(): void {
+    const count = postTextLength(this.#text.value);
+    const limit = this.#limit;
+    this.#counter.textContent = `${count} / ${limit} симв.`;
+    this.#counter.classList.toggle("post-editor__counter_over", count > limit);
+    if (count > limit || (count > 0 && this.#text.hasError)) {
+      this.#text.validate();
+    }
+  }
+
+  get #limit(): number {
+    return this.#handlers.maxTextLength ?? postRuntime.maxTextLength;
+  }
+
   /**
    * Раскрывает форму: для нового поста — пустую с «Опубликовать», для правки — с текстом поста, «Изменить» и «Удалить».
    * @param post Пост для правки или null для нового.
@@ -175,12 +221,14 @@ export class PostEditor {
     this.#post = post;
     this.#text.value = post?.post_text ?? "";
     this.#text.setError("");
+    this.#updateCounter();
     this.setError("");
-    this.#submit.textContent = post ? LABELS.edit : LABELS.create;
-    this.#actions.classList.toggle("post-editor__actions_edit", Boolean(post));
+    const canDelete = Boolean(post && this.#handlers.onDelete);
+    this.#submit.textContent = post ? LABELS.edit : this.#handlers.submitLabel ?? LABELS.create;
+    this.#actions.classList.toggle("post-editor__actions_edit", canDelete);
     this.#actions
       .querySelector(".post-editor__delete")
-      ?.classList.toggle("post-editor__delete_hidden", !post);
+      ?.classList.toggle("post-editor__delete_hidden", !canDelete);
     this.#open.classList.add("post-editor__open_hidden");
     this.#form.classList.remove("post-editor__form_hidden");
     this.#form.querySelector("textarea")?.focus();

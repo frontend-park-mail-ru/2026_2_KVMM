@@ -6,16 +6,16 @@ export interface KnownPerson {
   avatarUrl: string;
 }
 
-const known = new Map<number, KnownPerson>();
+const known = new Map<string, KnownPerson>();
 
 /**
- * Имена и аватарки людей, встреченных в ленте и списках друзей. Нужны, чтобы страница человека сразу показала имя: отдельной ручки чужого профиля у бэка нет.
+ * Имена и аватарки людей, встреченных в ленте, списках друзей и чатах. Карточка может показать их, пока загружается профиль.
  */
 export const people = {
-  remember: (id: number, person: KnownPerson): void => {
-    if (id > 0 && person.name) {
-      known.set(id, person);
+  remember: (uid: string, person: KnownPerson): void => {
+    if (uid && person.name) {
+      known.set(uid, person);
     }
   },
-  get: (id: number): KnownPerson | null => known.get(id) ?? null,
+  get: (uid: string): KnownPerson | null => known.get(uid) ?? null,
 };

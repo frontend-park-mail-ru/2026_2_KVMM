@@ -27,7 +27,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    height: 42px;
+    min-height: var(--control-height);
     padding: 0 12px;
     color: var(--color-text);
     font: var(--font-body);
@@ -69,7 +69,7 @@
     align-items: center;
     justify-content: center;
     min-width: 20px;
-    height: 20px;
+    min-height: 20px;
     margin-left: auto;
     padding: 0 6px;
     border-radius: var(--radius-pill);
@@ -96,10 +96,9 @@
     }
 
     &__list {
-      flex-direction: row;
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
       gap: 4px;
-      overflow-x: auto;
-      scrollbar-width: none;
     }
 
     &__entry {
@@ -107,9 +106,28 @@
     }
 
     &__item {
-      gap: 8px;
-      height: 40px;
-      padding: 0 10px;
+      position: relative;
+      justify-content: center;
+      padding: 0;
+    }
+
+    &__item[aria-current="page"] {
+      border-radius: var(--radius-field);
+      background: var(--color-field);
+    }
+
+    &__label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    &__badge {
+      position: absolute;
+      top: 0;
+      right: 0;
     }
 
     &__slogan {

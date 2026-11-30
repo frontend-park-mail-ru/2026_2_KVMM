@@ -3,6 +3,7 @@
   align-items: center;
   justify-content: center;
   width: 100%;
+  min-height: var(--control-height);
   margin: 0;
   padding: 12px 20px;
   border: none;
@@ -45,7 +46,6 @@
   &_pill {
     width: auto;
     min-width: 112px;
-    height: 24px;
     padding: 0 12px;
     border: 1px solid var(--color-primary);
     border-radius: var(--radius-button);
@@ -60,7 +60,6 @@
   }
 
   &_filled {
-    height: 26px;
     background: var(--color-primary);
     color: var(--color-text-inverse);
   }
@@ -71,7 +70,6 @@
   }
 
   &_small {
-    height: 22px;
     padding: 0 12px;
     font: var(--font-caption);
   }

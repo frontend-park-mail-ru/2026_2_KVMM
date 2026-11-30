@@ -1,10 +1,12 @@
 import "./index.scss";
 import { api, isSession } from "./modules/api";
 import { user } from "./modules/user";
+import { postRuntime } from "./modules/postRuntime";
 import { chatSocket } from "./modules/chatSocket";
 import { friendRequests } from "./modules/friendRequests";
 import { network } from "./modules/network";
 import { renderOfflineBanner } from "./components/OfflineBanner/OfflineBanner";
+import { watchAvatars } from "./modules/avatar";
 import { Router } from "@nexly/router";
 import { LoginPage } from "./pages/LoginPage/LoginPage";
 import { SignupPage } from "./pages/SignupPage/SignupPage";
@@ -15,6 +17,11 @@ import { FriendsPage } from "./pages/FriendsPage/FriendsPage";
 import { UserPage } from "./pages/UserPage/UserPage";
 import { ChatsPage } from "./pages/ChatsPage/ChatsPage";
 import { ConversationPage } from "./pages/ConversationPage/ConversationPage";
+import { CommunitiesPage } from "./pages/CommunitiesPage/CommunitiesPage";
+import { CommunityPage } from "./pages/CommunitiesPage/CommunityPage";
+import { CommunityFormPage } from "./pages/CommunitiesPage/CommunityFormPage";
+import { SearchPage } from "./pages/SearchPage/SearchPage";
+import { SettingsPage } from "./pages/SettingsPage/SettingsPage";
 import { SIGNUP_STEPS, signupDraft } from "./modules/signupDraft";
 import type { Route } from "@nexly/router";
 
@@ -45,6 +52,12 @@ const routes: Record<string, Route> = {
   ...signupRoutes,
   "/signup/code": emailCodeRoute(SIGNUP_STEPS[0], false),
   "/feed": { page: FeedPage, auth: true },
+  "/search": { page: SearchPage, auth: true },
+  "/settings": { page: SettingsPage, auth: true },
+  "/communities": { page: CommunitiesPage, auth: true },
+  "/communities/create": { page: CommunityFormPage, auth: true },
+  "/communities/:uid/edit": { page: CommunityFormPage, auth: true },
+  "/communities/:uid": { page: CommunityPage, auth: true },
   "/profile": { page: ProfilePage, auth: true },
   "/profile/code": emailCodeRoute("/profile"),
   "/friends": { page: FriendsPage, auth: true },
@@ -54,7 +67,7 @@ const routes: Record<string, Route> = {
     page: UserPage,
     auth: true,
     redirect: (_path, { id }) =>
-      Number(id) === user.profile?.id ? "/profile" : null,
+      id.toLowerCase() === user.profile?.uid ? "/profile" : null,
   },
 };
 
@@ -69,6 +82,7 @@ const router = new Router(
 );
 
 user.onChange(() => {
+  void postRuntime.refresh();
   if (user.isAuthorized) {
     chatSocket.start();
     friendRequests.start();
@@ -79,7 +93,26 @@ user.onChange(() => {
   }
 });
 
+postRuntime.watch();
 renderOfflineBanner(document.body);
+watchAvatars();
+const scrollTopButton = document.createElement("button");
+scrollTopButton.className = "scroll-top";
+scrollTopButton.type = "button";
+scrollTopButton.hidden = true;
+scrollTopButton.setAttribute("aria-label", "Наверх");
+scrollTopButton.title = "Наверх";
+scrollTopButton.textContent = "↑";
+document.body.append(scrollTopButton);
+window.addEventListener("scroll", () => {
+  scrollTopButton.hidden = window.scrollY < 400;
+}, { passive: true });
+scrollTopButton.addEventListener("click", () => {
+  window.scrollTo({
+    top: 0,
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+  });
+});
 if (SERVICE_WORKER) {
   network.registerWorker();
 }

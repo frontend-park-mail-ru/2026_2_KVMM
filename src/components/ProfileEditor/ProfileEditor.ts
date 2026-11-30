@@ -15,11 +15,14 @@ const MAIN_FIELDS = [
   "patronymic",
   "gender",
   "birthday",
+  "city",
+  "education",
+  "workplace",
 ];
 
 const SIDE_FIELDS = ["bio"];
 
-const CLEARABLE_FIELDS = new Set(["phone_number", "bio"]);
+const CLEARABLE_FIELDS = new Set(["phone_number", "bio", "city", "education", "workplace"]);
 
 const REQUIRED = "Заполните поле";
 
@@ -234,8 +237,8 @@ export class ProfileEditor {
    */
   setBusy(isBusy: boolean): void {
     this.#form
-      .querySelectorAll("button")
-      .forEach((button) => (button.disabled = isBusy));
+      .querySelectorAll<HTMLInputElement | HTMLButtonElement>('button, input[type="file"]')
+      .forEach((control) => (control.disabled = isBusy));
     if (!isBusy) {
       this.#updateSubmit();
     }

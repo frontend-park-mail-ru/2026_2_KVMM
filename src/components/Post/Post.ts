@@ -1,24 +1,32 @@
 import { api } from "../../modules/api";
-import type { Post as PostData } from "../../modules/api";
+import type { Post as PostData, RepostResponse } from "../../modules/api";
 import { escapeHtml, formatDate } from "@nexly/utils";
-import likeIcon from "./icons/like.svg";
 import commentIcon from "./icons/comment.svg";
 import shareIcon from "./icons/share.svg";
 import editIcon from "./icons/edit.svg";
 import { user } from "../../modules/user";
+import { postRuntime } from "../../modules/postRuntime";
 import { people } from "../../modules/people";
 import { avatarTemplate } from "../../modules/avatar";
+import { serverErrorMessage } from "../../modules/errors";
+import { confirmDialog } from "../Dialog/Dialog";
 
 /**
- * Настройки карточки: onEdit включает карандаш у постов текущего пользователя.
+ * Обработчики правки своего поста и окончания сессии.
  */
 export interface PostOptions {
   onEdit?: (post: PostData) => void;
+  canEdit?: (post: PostData) => boolean;
+  repostSource?: (uid: string) => PostData | undefined;
+  onRepost?: (response: RepostResponse) => void;
+  onUnauthorized?: () => void;
 }
 
 const IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "gif", "webp", "avif"];
 const VIDEO_EXTENSIONS = ["mp4", "webm", "ogg", "mov"];
 const SHOW_MORE = "Читать еще";
+const LIKE_ERROR = "Не удалось изменить лайк. Попробуйте ещё раз";
+const LIKES_UNAVAILABLE = "Лайки сейчас недоступны";
 
 /**
  * Имя файла из пути вложения.
@@ -65,29 +73,23 @@ function mediaTemplate(path: string): string {
 }
 
 /**
- * Адрес страницы автора: своя — /profile, чужая — /profile/id. У постов сообществ ссылки нет.
+ * Адрес страницы сообщества или профиля автора.
  * @param post Пост.
  * @returns Путь или пустая строка.
  */
 function authorPath(post: PostData): string {
-  const id = post.author_profile_id;
-  if (!id) {
-    return "";
+  const uid = post.author_profile_uid;
+  if (!uid) {
+    return post.author_community_uid ? `/communities/${encodeURIComponent(post.author_community_uid)}` : "";
   }
-  return id === user.profile?.id ? "/profile" : `/profile/${id}`;
+  return uid === user.profile?.uid
+    ? "/profile"
+    : `/profile/${encodeURIComponent(uid)}`;
 }
 
-/**
- * Разметка поста: автор со ссылкой на его страницу, дата, карандаш для своих постов, текст, вложения и кнопки реакций. Данные бэка экранируются.
- * @param post Пост.
- * @param canEdit Показывать ли карандаш правки.
- * @returns Разметка поста.
- */
-function template(post: PostData, canEdit: boolean): string {
-  const { author, post_text: text, media_urls: media = [] } = post;
+function authorTemplate(post: PostData): string {
+  const { author } = post;
   const authorName = author.name;
-  const visual = media.filter((path) => mediaKind(path) !== "file");
-  const files = media.filter((path) => mediaKind(path) === "file");
   const path = authorPath(post);
   const authorBlock = `
     ${avatarTemplate("post", author.name, author.avatar_urls ?? "")}
@@ -96,32 +98,52 @@ function template(post: PostData, canEdit: boolean): string {
       <time class="post__date" datetime="${escapeHtml(post.created_at)}">${formatDate(post.created_at)}</time>
     </div>
   `;
-  const profile = path
+  return path
     ? `<a class="post__profile" href="${path}" data-link draggable="false">${authorBlock}</a>`
     : `<div class="post__profile">${authorBlock}</div>`;
+}
 
+function bodyTemplate({ post_text: text, media_urls: media = [] }: PostData): string {
+  const visual = media.filter((path) => mediaKind(path) !== "file");
+  const files = media.filter((path) => mediaKind(path) === "file");
+  return `
+    ${text ? `<p class="post__text post__text_collapsed">${escapeHtml(text)}</p>` : ""}
+    ${visual.map(mediaTemplate).join("")}
+    ${files.length ? `<div class="post__files">${files.map(mediaTemplate).join("")}</div>` : ""}
+  `;
+}
+
+function template(post: PostData, canEdit: boolean, original?: PostData): string {
+  const likesId = `post-likes-${escapeHtml(post.uid)}`;
   return `
     <article class="post">
       <header class="post__header">
-        ${profile}
+        ${authorTemplate(post)}
         ${canEdit ? `<button class="post__edit" type="button" aria-label="Редактировать пост"><img class="post__edit-icon" draggable="false" src="${editIcon}" width="20" height="48" alt=""></button>` : ""}
       </header>
-      ${text ? `<p class="post__text post__text_collapsed">${escapeHtml(text)}</p>` : ""}
-      ${visual.map(mediaTemplate).join("")}
-      ${files.length ? `<div class="post__files">${files.map(mediaTemplate).join("")}</div>` : ""}
+      ${bodyTemplate(post)}
+      ${post.repost_from ? `
+        <section class="post__repost-preview" aria-label="Исходная публикация">
+          ${original ? authorTemplate(original) + bodyTemplate(original)
+    + (original.repost_from ? '<p class="post__date">Репост автора</p>' : "")
+    : '<p class="post__date">Исходная публикация недоступна</p>'}
+        </section>
+      ` : ""}
       <footer class="post__actions">
-        <span class="post__action">
-          <img class="post__action-icon" draggable="false" src="${likeIcon}" width="20" height="20" alt="Нравится">
-          ${escapeHtml(post.likes_count)}
-        </span>
-        <span class="post__action">
+        <button class="post__action post__like" type="button" aria-label="Нравится" aria-pressed="${Boolean(post.is_liked_by_me)}" aria-describedby="${likesId}">
+          <span class="post__action-icon post__like-icon" aria-hidden="true"></span>
+          <span class="post__like-count" id="${likesId}">${escapeHtml(post.likes_count)}</span>
+        </button>
+        <button class="post__action" type="button" disabled title="Комментарии пока недоступны" aria-label="Комментарии пока недоступны">
           <img class="post__action-icon" draggable="false" src="${commentIcon}" width="20" height="20" alt="">
-          Комментарии
-        </span>
-        <span class="post__action">
+          <span>${escapeHtml(post.comments_count)}</span>
+        </button>
+        <button class="post__action post__repost" type="button" title="Поделиться на своей странице" aria-label="Сделать репост">
           <img class="post__action-icon" draggable="false" src="${shareIcon}" width="20" height="20" alt="">
-          Поделиться
-        </span>
+          <span class="post__repost-count">${escapeHtml(post.reposts_count)}</span>
+        </button>
+        <p class="post__like-error" role="alert"></p>
+        <p class="post__repost-status" role="status"></p>
       </footer>
     </article>
   `;
@@ -135,18 +157,20 @@ export class Post {
   #post: PostData;
   #options: PostOptions;
   #element: HTMLElement | null = null;
+  #isUpdatingLike = false;
+  #isReposting = false;
 
   /**
    * @param parent Список постов.
    * @param post Пост из ответа бэка.
-   * @param options Обработчик правки своих постов.
+   * @param options Обработчики правки постов и окончания сессии.
    */
   constructor(parent: HTMLElement, post: PostData, options: PostOptions = {}) {
     this.#parent = parent;
     this.#post = post;
     this.#options = options;
-    if (post.author_profile_id) {
-      people.remember(post.author_profile_id, {
+    if (post.author_profile_uid) {
+      people.remember(post.author_profile_uid, {
         name: post.author.name,
         avatarUrl: post.author.avatar_urls ?? "",
       });
@@ -172,7 +196,7 @@ export class Post {
    * @param post Пост из ответа бэка.
    */
   update(post: PostData): void {
-    this.#post = post;
+    this.#post = { ...post, repost_from: post.repost_from ?? this.#post.repost_from };
     if (!this.#element) {
       return;
     }
@@ -180,6 +204,17 @@ export class Post {
     const element = this.#element.nextElementSibling as HTMLElement;
     this.#element.remove();
     this.#bind(element);
+  }
+
+  /**
+   * Обновляет фото, сохраняя состояние публикации.
+   * @param url Путь к фотографии автора.
+   * @param communityUid Если задан, обновляет фото только у постов от имени этого сообщества.
+   */
+  setAuthorAvatar(url: string, communityUid?: string): void {
+    if (!communityUid || this.#post.author_community_uid === communityUid) {
+      this.update({ ...this.#post, author: { ...this.#post.author, avatar_urls: url } });
+    }
   }
 
   /**
@@ -196,25 +231,172 @@ export class Post {
    */
   #markup(): string {
     const isOwn =
-      user.profile !== null && this.#post.author_profile_id === user.profile.id;
-    return template(this.#post, Boolean(this.#options.onEdit) && isOwn);
+      user.profile !== null && this.#post.author_profile_uid === user.profile.uid;
+    const canEdit = Boolean(this.#options.onEdit) &&
+      (this.#options.canEdit?.(this.#post) ?? isOwn);
+    const original = this.#post.repost_from ? this.#options.repostSource?.(this.#post.repost_from) : undefined;
+    return template(this.#post, canEdit, original);
   }
 
   /**
-   * Подключает отрисованный пост: замена сломанной аватарки буквой, карандаш и «Читать еще», если текст не поместился.
+   * Подключает лайк, карандаш и раскрытие длинного текста.
    * @param element Элемент поста.
    */
   #bind(element: HTMLElement): void {
     this.#element = element;
-    const avatarImage = element.querySelector(".post__avatar-image");
-    avatarImage?.addEventListener("error", () => avatarImage.remove());
     element
       .querySelector(".post__edit")
       ?.addEventListener("click", () => this.#options.onEdit?.(this.#post));
+    element
+      .querySelector(".post__like")
+      ?.addEventListener("click", () => this.#toggleLike());
+    element
+      .querySelector(".post__repost")
+      ?.addEventListener("click", () => void this.#repost());
+    this.refreshLikeState();
+    this.#refreshRepostState();
 
-    const text = element.querySelector<HTMLElement>(".post__text");
-    if (text && text.scrollHeight > text.clientHeight) {
-      this.#addShowMore(text);
+    element.querySelectorAll<HTMLElement>(".post__text").forEach((text) => {
+      if (text.scrollHeight > text.clientHeight) {
+        this.#addShowMore(text);
+      }
+    });
+  }
+
+  async #repost(): Promise<void> {
+    if (this.#isReposting) {
+      return;
+    }
+    this.#isReposting = true;
+    this.#refreshRepostState();
+    const uid = user.profile?.uid;
+    try {
+      const confirmed = await confirmDialog({
+        message: "Поделиться публикацией на своей странице?",
+        confirm: "Поделиться",
+        cancel: "Отменить",
+      });
+      if (!confirmed || !this.#element?.isConnected || uid !== user.profile?.uid) {
+        return;
+      }
+      const response = await api.repost(this.#post.uid);
+      if (!this.#element?.isConnected || uid !== user.profile?.uid) {
+        return;
+      }
+      if (response.status === 401) {
+        this.#options.onUnauthorized?.();
+        return;
+      }
+      const status = this.#element.querySelector<HTMLElement>(".post__repost-status")!;
+      if (response.status !== 201 || !response.data?.post?.uid) {
+        status.textContent = serverErrorMessage(response, "Не удалось сделать репост.");
+        status.classList.add("post__repost-status_error");
+        return;
+      }
+      this.#post = { ...this.#post, reposts_count: this.#post.reposts_count + 1 };
+      status.textContent = "Репост опубликован на вашей странице.";
+      status.classList.remove("post__repost-status_error");
+      this.#options.onRepost?.(response.data);
+    } finally {
+      this.#isReposting = false;
+      this.#refreshRepostState();
+    }
+  }
+
+  #refreshRepostState(): void {
+    const button = this.#element?.querySelector<HTMLButtonElement>(".post__repost");
+    if (button) {
+      button.disabled = this.#isReposting;
+      button.querySelector(".post__repost-count")!.textContent = String(this.#post.reposts_count);
+    }
+  }
+
+  /**
+   * Переключает лайк. Состояние меняется после подтверждения сервера.
+   */
+  async #toggleLike(): Promise<void> {
+    if (this.#isUpdatingLike || !postRuntime.likesEnabled) {
+      return;
+    }
+    const profileUid = user.profile?.uid;
+    this.#isUpdatingLike = true;
+    this.refreshLikeState();
+    this.#setLikeError("");
+
+    const shouldLike = !this.#post.is_liked_by_me;
+    const response = shouldLike
+      ? await api.likePost(this.#post.uid)
+      : await api.unlikePost(this.#post.uid);
+    this.#isUpdatingLike = false;
+
+    if (profileUid !== user.profile?.uid) {
+      this.refreshLikeState();
+      return;
+    }
+
+    if (response.status === 204) {
+      if (Boolean(this.#post.is_liked_by_me) !== shouldLike) {
+        this.#post = {
+          ...this.#post,
+          is_liked_by_me: shouldLike,
+          likes_count: Math.max(
+            0,
+            this.#post.likes_count + (shouldLike ? 1 : -1),
+          ),
+        };
+      }
+      this.refreshLikeState();
+      return;
+    }
+
+    if (response.status === 403 && response.data?.code === "feature_disabled") {
+      postRuntime.markLikesUnavailable();
+      this.refreshLikeState();
+      this.#setLikeError(LIKES_UNAVAILABLE);
+      void postRuntime.refresh();
+      return;
+    }
+
+    this.refreshLikeState();
+    if (
+      response.status === 401 &&
+      this.#options.onUnauthorized &&
+      this.#element?.isConnected
+    ) {
+      this.#options.onUnauthorized();
+      return;
+    }
+    this.#setLikeError(serverErrorMessage(response, LIKE_ERROR));
+  }
+
+  /**
+   * Обновляет кнопку и счётчик, сохраняя остальное содержимое поста.
+   */
+  refreshLikeState(): void {
+    const button = this.#element?.querySelector<HTMLButtonElement>(".post__like");
+    if (!button) {
+      return;
+    }
+    button.setAttribute("aria-pressed", String(Boolean(this.#post.is_liked_by_me)));
+    button.disabled = !postRuntime.likesEnabled;
+    button.setAttribute("aria-disabled", String(button.disabled || this.#isUpdatingLike));
+    button.setAttribute("aria-label", button.disabled ? LIKES_UNAVAILABLE : "Нравится");
+    button.title = button.disabled ? LIKES_UNAVAILABLE : "";
+    const count = button.querySelector(".post__like-count") as HTMLElement;
+    count.textContent = String(this.#post.likes_count);
+    if (!button.disabled && this.#element?.querySelector(".post__like-error")?.textContent === LIKES_UNAVAILABLE) {
+      this.#setLikeError("");
+    }
+  }
+
+  /**
+   * Показывает ошибку рядом с действиями поста.
+   * @param message Текст ошибки или пустая строка.
+   */
+  #setLikeError(message: string): void {
+    const error = this.#element?.querySelector(".post__like-error");
+    if (error) {
+      error.textContent = message;
     }
   }
 

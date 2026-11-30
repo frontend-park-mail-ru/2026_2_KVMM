@@ -1,5 +1,5 @@
 import { api } from "../../modules/api";
-import type { ApiResult } from "../../modules/api";
+import type { ApiResult, Profile } from "../../modules/api";
 import type { Router, RouteParams } from "@nexly/router";
 import { user } from "../../modules/user";
 import { people } from "../../modules/people";
@@ -13,10 +13,7 @@ import { escapeHtml } from "@nexly/utils";
 import { AppLayout } from "../../components/AppLayout/AppLayout";
 import { PostList } from "../../components/PostList/PostList";
 import { confirmDialog } from "../../components/Dialog/Dialog";
-import {
-  bindAvatarFallback,
-  profileCardTemplate,
-} from "../../components/ProfileCard/ProfileCard";
+import { replaceProfileCard } from "../../components/ProfileCard/ProfileCard";
 
 const MESSAGES = {
   loading: "Загружаем страницу пользователя",
@@ -60,18 +57,17 @@ const NEXT_RELATION: Record<string, RelationStatus> = {
 };
 
 /**
- * Страница другого пользователя /profile/:id: имя, аватар, «О себе», дата рождения, кнопки дружбы и его посты.
+ * Страница другого пользователя /profile/:id: профиль, кнопки дружбы и его посты.
  */
 export class UserPage {
   #parent: HTMLElement;
   #router: Router;
-  #profileId: number;
+  #profileUid: string;
   #card!: HTMLElement;
   #list!: PostList;
   #name: string | null = null;
-  #avatarPath = "";
-  #bio = "";
-  #birthday = "";
+  #avatarPath: string | null = null;
+  #details: Partial<Pick<Profile, "bio" | "birthday" | "city" | "education" | "workplace" | "nickname" | "email" | "phone_number">> = {};
   #relation: RelationStatus | null = null;
   #error = "";
   #isPostsLoaded = false;
@@ -83,21 +79,21 @@ export class UserPage {
   /**
    * @param parent Контейнер страницы.
    * @param router Роутер для перехода на /login.
-   * @param params Параметры пути, id — профиль пользователя.
+   * @param params Параметры пути, id — UUID профиля пользователя.
    */
   constructor(parent: HTMLElement, router: Router, params: RouteParams) {
     this.#parent = parent;
     this.#router = router;
-    this.#profileId = Number(params.id);
+    this.#profileUid = params.id.toLowerCase();
   }
 
   /**
    * Рисует карточку с известным из ленты, списков или чатов именем, затем загружает профиль, посты и связь с пользователем.
    */
   render(): void {
-    const known = people.get(this.#profileId);
+    const known = people.get(this.#profileUid);
     this.#name = known?.name ?? null;
-    this.#avatarPath = known?.avatarUrl ?? "";
+    this.#avatarPath = known?.avatarUrl || null;
 
     const main = new AppLayout(this.#parent, this.#router, null).render();
     main.insertAdjacentHTML("beforeend", "<section></section>");
@@ -114,10 +110,13 @@ export class UserPage {
 
     this.#list = new PostList(main, {
       load: async (cursor, limit) => {
-        const response = await api.userPosts(this.#profileId, cursor, limit);
+        const response = await api.userPosts(this.#profileUid, cursor, limit);
         const author = response.data?.posts?.[0]?.author;
         this.#isPostsLoaded = true;
-        this.#learn(author?.name ?? "", author?.avatar_urls ?? "");
+        this.#learn(
+          author?.name ?? "",
+          author ? (author.avatar_urls ?? "") : null,
+        );
         return response;
       },
       messages: MESSAGES,
@@ -151,78 +150,97 @@ export class UserPage {
     const buttons =
       (this.#relation ? ACTIONS[this.#relation] : "") + WRITE_BUTTON;
     const error = `<p class="profile-card__error" role="alert">${escapeHtml(this.#error)}</p>`;
-    this.#card.insertAdjacentHTML(
-      "afterend",
-      profileCardTemplate({
-        name: this.#name,
-        avatarUrl: this.#avatarPath ? api.mediaUrl(this.#avatarPath) : "",
-        bio: this.#bio,
-        birthday: this.#birthday,
-        actions: this.#isMissing ? "" : buttons + error,
-      }),
-    );
-    const card = this.#card.nextElementSibling as HTMLElement;
-    this.#card.remove();
-    this.#card = card;
-    bindAvatarFallback(card);
+    this.#card = replaceProfileCard(this.#card, {
+      name: this.#name,
+      avatarPath: this.#avatarPath,
+      ...this.#details,
+      actions: this.#isMissing ? "" : buttons + error,
+    });
   }
 
   /**
-   * Учитывает имя из очередного источника. Точный источник (профиль, связи) заменяет имя из постов, где бэк пишет «Фамилия Имя». «Пользователь» ставится, только когда проверены все источники.
+   * Учитывает имя и аватарку из очередного источника. Точный источник (профиль, связи) заменяет имя из постов, где бэк пишет «Фамилия Имя»; аватарку меняет только профиль, остальные лишь заполняют неизвестную. «Пользователь» и буква вместо аватарки ставятся, только когда проверены все источники.
    * @param name Имя или пустая строка.
-   * @param avatarPath Путь к аватарке или пустая строка.
+   * @param avatarPath Путь к аватарке, пустая строка — её нет, null — источник о ней не знает.
    * @param isExact Источник с именем в правильном порядке.
+   * @param isProfile Источник — сам профиль человека.
    */
-  #learn(name: string, avatarPath: string, isExact: boolean = false): void {
+  #learn(
+    name: string,
+    avatarPath: string | null,
+    isExact: boolean = false,
+    isProfile: boolean = false,
+  ): void {
     if (this.#isDestroyed || this.#isMissing) {
       return;
     }
     if (name && (isExact || !this.#name || this.#name === UNKNOWN_NAME)) {
       this.#name = name;
-      this.#avatarPath =
-        (isExact && avatarPath) || this.#avatarPath || avatarPath;
-      people.remember(this.#profileId, {
-        name,
-        avatarUrl: this.#avatarPath,
-      });
-    } else if (
-      !this.#name &&
+    }
+    if (avatarPath !== null && (isProfile || this.#avatarPath === null)) {
+      this.#avatarPath = avatarPath;
+    }
+    if (
       this.#isPostsLoaded &&
       this.#isRelationLoaded &&
       this.#isProfileLoaded
     ) {
-      this.#name = UNKNOWN_NAME;
+      this.#name ??= UNKNOWN_NAME;
+      this.#avatarPath ??= "";
+    }
+    if (this.#name && this.#name !== UNKNOWN_NAME) {
+      people.remember(this.#profileUid, {
+        name: this.#name,
+        avatarUrl: this.#avatarPath ?? "",
+      });
     }
     this.#renderCard();
   }
 
   /**
-   * Загружает профиль: имя, «О себе» и дату рождения. Аватарок в ответе нет — они остаются из постов и списков. 404 — такого пользователя нет.
+   * Загружает профиль: имя, аватарку, «О себе» и дату рождения. Аватарки приходят списком, новые сначала. 404 — такого пользователя нет.
    */
   async #loadProfile(): Promise<void> {
-    const { status, data } = await api.profileById(this.#profileId);
+    const { status, data } = await api.profileByUid(this.#profileUid);
     if (this.#isDestroyed) {
+      return;
+    }
+    if (status === 401) {
+      this.#goToLogin();
       return;
     }
     this.#isProfileLoaded = true;
     if (status === 404) {
       this.#isMissing = true;
       this.#name = MISSING_NAME;
+      this.#avatarPath = "";
       this.#renderCard();
       return;
     }
     const profile = status === 200 ? data : null;
-    this.#bio = profile?.bio ?? "";
-    this.#birthday = profile?.birthday ?? "";
-    this.#learn(profile ? displayName(profile) : "", "", true);
+    this.#details = {
+      bio: profile?.bio,
+      birthday: profile?.birthday,
+      city: profile?.city,
+      education: profile?.education,
+      workplace: profile?.workplace,
+      nickname: profile?.nickname,
+      email: profile?.email,
+      phone_number: profile?.phone_number,
+    };
+    this.#learn(
+      profile ? displayName(profile) : "",
+      profile ? (profile.avatar_urls?.[0] ?? "") : null,
+      true,
+      true,
+    );
   }
 
   /**
    * Узнаёт, кто вы друг другу, и берёт имя из списка связей.
    */
   async #loadRelation(): Promise<void> {
-    const me = user.profile?.id ?? 0;
-    const result = await findRelation(this.#profileId, me);
+    const result = await findRelation(this.#profileUid);
     if (this.#isDestroyed) {
       return;
     }
@@ -236,7 +254,7 @@ export class UserPage {
     const profile = result.profile;
     this.#learn(
       profile ? displayName(profile) : "",
-      profile?.avatar_urls ?? "",
+      profile ? (profile.avatar_urls ?? "") : null,
       true,
     );
   }
@@ -248,12 +266,12 @@ export class UserPage {
    */
   #send(action: string): Promise<ApiResult<unknown>> {
     if (action === "add") {
-      return api.addFriend(this.#profileId);
+      return api.addFriend(this.#profileUid);
     }
     if (action === "accept") {
-      return api.acceptFriend(this.#profileId);
+      return api.acceptFriend(this.#profileUid);
     }
-    return api.removeFriend(this.#profileId);
+    return api.removeFriend(this.#profileUid);
   }
 
   /**
@@ -261,7 +279,7 @@ export class UserPage {
    */
   async #write(): Promise<void> {
     this.#setButtonsDisabled(true);
-    const response = await openChat(this.#profileId);
+    const response = await openChat(this.#profileUid);
     if (this.#isDestroyed) {
       return;
     }
@@ -269,8 +287,8 @@ export class UserPage {
       this.#goToLogin();
       return;
     }
-    if (response.data?.id) {
-      this.#router.navigate(`/chats/${response.data.id}`);
+    if (response.data?.uid) {
+      this.#router.navigate(`/chats/${encodeURIComponent(response.data.uid)}`);
       return;
     }
     this.#error = serverErrorMessage(response);
