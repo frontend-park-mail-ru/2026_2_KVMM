@@ -27,7 +27,7 @@ function personRow(person: ShortProfile): string {
   const name = displayName(person);
   return resultRow(
     person.uid === user.profile?.uid ? "/profile" : `/profile/${encodeURIComponent(person.uid)}`,
-    avatarTemplate("search-results", name, person.avatar_urls ?? ""),
+    avatarTemplate("search-results", name, person.avatar_url ?? person.avatar_urls ?? ""),
     name,
     `@${person.nickname}`,
   );
