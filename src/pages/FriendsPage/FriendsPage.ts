@@ -148,14 +148,14 @@ export class FriendsPage {
       title: "Популярные пользователи",
       actions: [],
       emptyMessage: "Пока нет популярных пользователей.",
-      load: async (offset) => {
-        const { status, data } = await api.popularProfiles(offset, 10);
+      load: async (cursor) => {
+        const { status, data } = await api.popularProfiles(cursor, 10);
         return {
           status,
           data: data && Array.isArray(data.profiles) ? {
             people: data.profiles,
             has_more: data.has_more,
-            next_cursor: data.offset + data.limit,
+            next_cursor: data.next_cursor,
           } : null,
         };
       },

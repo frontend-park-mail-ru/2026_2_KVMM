@@ -116,20 +116,14 @@ export interface CommunityDetails extends Community {
   can_delete: boolean;
 }
 
-/** Страница списка сообществ со смещением. */
-export interface CommunitiesResponse {
+/** Страница списка сообществ с UUID-курсором. */
+export interface CommunitiesResponse extends CursorPage {
   communities: Community[];
-  offset: number;
-  limit: number;
-  has_more: boolean;
 }
 
 /** Публичная страница подписчиков сообщества. */
-export interface CommunitySubscribersResponse {
+export interface CommunitySubscribersResponse extends CursorPage {
 	profiles: ShortProfile[];
-	offset: number;
-	limit: number;
-	has_more: boolean;
 	community_uid: string;
 }
 
@@ -164,9 +158,8 @@ export interface CommunityMember extends ShortProfile {
 }
 
 /** Страница назначенных администраторов сообщества, без владельца. */
-export interface CommunityAdminsResponse {
+export interface CommunityAdminsResponse extends CursorPage {
   admins: CommunityMember[];
-  has_more: boolean;
 }
 
 /**
@@ -219,26 +212,16 @@ export interface Relationship {
 }
 
 /**
- * Страница списка с подгрузкой по смещению: next_cursor — сколько элементов уже отдано.
- */
-export interface OffsetPage {
-  cursor: number;
-  limit: number;
-  has_more: boolean;
-  next_cursor?: number;
-}
-
-/**
  * Страница связей.
  */
-export interface RelationshipsResponse extends OffsetPage {
+export interface RelationshipsResponse extends CursorPage {
   relationships: Relationship[];
 }
 
 /**
  * Страница возможных знакомых: друзья друзей и число общих друзей.
  */
-export interface SuggestionsResponse extends OffsetPage {
+export interface SuggestionsResponse extends CursorPage {
   profiles: { profile: ShortProfile; common_count: number }[];
 }
 
@@ -437,20 +420,20 @@ export const api = {
     request<SearchProfilesResponse>("GET", `/profiles/search?${searchQuery(query, cursor, limit)}`, { cache: "no-store", signal }),
   searchCommunities: (query: string, cursor: string, signal: AbortSignal, limit?: number) =>
     request<SearchCommunitiesResponse>("GET", `/communities/search?${searchQuery(query, cursor, limit)}`, { cache: "no-store", signal }),
-  communities: (offset: number, limit: number) =>
-    request<CommunitiesResponse>("GET", `/communities?offset=${offset}&limit=${limit}`),
-  popularCommunities: (offset: number, limit: number) =>
-    request<CommunitiesResponse>("GET", `/communities/popular?offset=${offset}&limit=${limit}`),
-  popularProfiles: (offset: number, limit: number) =>
-    request<{ profiles: ShortProfile[]; offset: number; limit: number; has_more: boolean }>(
-      "GET", `/profiles/popular?offset=${offset}&limit=${limit}`,
+  communities: (cursor: string, limit: number) =>
+    request<CommunitiesResponse>("GET", `/communities?${postPageQuery(cursor, limit)}`),
+  popularCommunities: (cursor: string, limit: number) =>
+    request<CommunitiesResponse>("GET", `/communities/popular?${postPageQuery(cursor, limit)}`),
+  popularProfiles: (cursor: string, limit: number) =>
+    request<{ profiles: ShortProfile[] } & CursorPage>(
+      "GET", `/profiles/popular?${postPageQuery(cursor, limit)}`,
     ),
-  communitySubscriptions: (offset: number, limit: number) =>
-    request<CommunitiesResponse>("GET", `/communities/subscriptions?offset=${offset}&limit=${limit}`, { cache: "no-store" }),
-  profileCommunitySubscriptions: (profileUid: string, offset: number, limit: number) =>
+  communitySubscriptions: (cursor: string, limit: number) =>
+    request<CommunitiesResponse>("GET", `/communities/subscriptions?${postPageQuery(cursor, limit)}`, { cache: "no-store" }),
+  profileCommunitySubscriptions: (profileUid: string, cursor: string, limit: number) =>
     request<CommunitiesResponse>(
       "GET",
-      `/communities/subscriptions/${encodeURIComponent(profileUid)}?offset=${offset}&limit=${limit}`,
+      `/communities/subscriptions/${encodeURIComponent(profileUid)}?${postPageQuery(cursor, limit)}`,
       { cache: "no-store" },
     ),
   community: (uid: string) =>
@@ -468,16 +451,17 @@ export const api = {
     body.set("avatar", file);
     return request<Avatar>("POST", `/communities/${encodeURIComponent(uid)}/avatar`, { body });
   },
-  communityMembers: (uid: string, q: string, offset: number) => {
-    const params = new URLSearchParams({ q, offset: String(offset), limit: "20" });
-    return request<{ members: CommunityMember[]; has_more: boolean }>(
+  communityMembers: (uid: string, q: string, cursor: string = "") => {
+	const params = postPageQuery(cursor, 20);
+	params.set("q", q);
+    return request<{ members: CommunityMember[] } & CursorPage>(
       "GET", `/communities/${encodeURIComponent(uid)}/members?${params}`, { cache: "no-store" },
     );
   },
-  communitySubscribers: (uid: string, offset: number, limit: number = 20) =>
+  communitySubscribers: (uid: string, cursor: string, limit: number = 20) =>
     request<CommunitySubscribersResponse>(
       "GET",
-      `/communities/${encodeURIComponent(uid)}/subscribers?offset=${offset}&limit=${limit}`,
+      `/communities/${encodeURIComponent(uid)}/subscribers?${postPageQuery(cursor, limit)}`,
       { cache: "no-store" },
     ),
   communityTopics: (uid: string) =>
@@ -490,10 +474,10 @@ export const api = {
     request<unknown>(grant ? "POST" : "DELETE", `/communities/${encodeURIComponent(uid)}/admins`, {
       body: { profile_uid: profileUid },
     }),
-  communityAdmins: (uid: string, offset: number, limit: number = 20) =>
+  communityAdmins: (uid: string, cursor: string, limit: number = 20) =>
     request<CommunityAdminsResponse>(
       "GET",
-      `/communities/${encodeURIComponent(uid)}/admins?offset=${offset}&limit=${limit}`,
+      `/communities/${encodeURIComponent(uid)}/admins?${postPageQuery(cursor, limit)}`,
       { cache: "no-store" },
     ),
   communityPosts: (uid: string, cursor: string, limit: number) => {
@@ -616,25 +600,25 @@ export const api = {
   unlikePost: (postUid: string) =>
     request<unknown>("DELETE", `/posts/${encodeURIComponent(postUid)}/like`),
   avatars: () => request<{ avatars: Avatar[] }>("GET", "/profile/avatars", { cache: "no-store" }),
-  friends: (cursor: number) =>
+  friends: (cursor: string) =>
     request<RelationshipsResponse>(
       "GET",
-      `/relationships/list?relationships_status=accepted&relationships_type=${FRIENDSHIP}&cursor=${cursor}`,
+      `/relationships/list?relationships_status=accepted&relationships_type=${FRIENDSHIP}&${postPageQuery(cursor, 10)}`,
     ),
-  pendingRelationships: (cursor: number) =>
+  pendingRelationships: (cursor: string) =>
     request<RelationshipsResponse>(
       "GET",
-      `/relationships/list?relationships_status=request&relationships_type=${FRIENDSHIP}&cursor=${cursor}`,
+      `/relationships/list?relationships_status=request&relationships_type=${FRIENDSHIP}&${postPageQuery(cursor, 10)}`,
     ),
-  incomingRequests: (cursor: number) =>
+  incomingRequests: (cursor: string) =>
     request<RelationshipsResponse>(
       "GET",
-      `/relationships/requests?relationships_type=${FRIENDSHIP}&cursor=${cursor}`,
+      `/relationships/requests?relationships_type=${FRIENDSHIP}&${postPageQuery(cursor, 10)}`,
     ),
-  suggestions: (cursor: number) =>
+  suggestions: (cursor: string) =>
     request<SuggestionsResponse>(
       "GET",
-      `/relationships/suggestions?cursor=${cursor}`,
+      `/relationships/suggestions?${postPageQuery(cursor, 10)}`,
     ),
   addFriend: (profileUid: string) =>
     request<Relationship>("POST", "/relationships/create", {

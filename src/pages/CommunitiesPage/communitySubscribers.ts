@@ -19,7 +19,8 @@ export function bindCommunitySubscribers(panel: HTMLDetailsElement, communityUID
   const status = panel.querySelector<HTMLElement>(".community__subscriber-status")!;
   const list = panel.querySelector<HTMLUListElement>(".community__subscriber-list")!;
   const more = panel.querySelector<HTMLButtonElement>("button")!;
-  let offset = 0;
+  let cursor = "";
+  const seenCursors = new Set<string>();
   let loaded = false;
   let loading = false;
 
@@ -40,7 +41,7 @@ export function bindCommunitySubscribers(panel: HTMLDetailsElement, communityUID
     loading = true;
     more.hidden = true;
     status.textContent = "Загружаем подписчиков…";
-    const response = await api.communitySubscribers(communityUID, offset);
+    const response = await api.communitySubscribers(communityUID, cursor);
     loading = false;
     if (!panel.isConnected) {
       return;
@@ -51,12 +52,13 @@ export function bindCommunitySubscribers(panel: HTMLDetailsElement, communityUID
       more.hidden = false;
       return;
     }
-    const { profiles, has_more: hasMore } = response.data;
+    const { profiles, has_more: hasMore, next_cursor: nextCursor } = response.data;
     list.insertAdjacentHTML("beforeend", profiles.map(render).join(""));
-    offset += profiles.length;
-    status.textContent = offset ? "" : "Подписчиков пока нет.";
+    seenCursors.add(cursor);
+    cursor = hasMore && nextCursor && !seenCursors.has(nextCursor) ? nextCursor : "";
+    status.textContent = list.children.length ? "" : "Подписчиков пока нет.";
     more.textContent = "Показать ещё";
-    more.hidden = !hasMore;
+    more.hidden = !cursor;
   };
 
   panel.addEventListener("toggle", () => {

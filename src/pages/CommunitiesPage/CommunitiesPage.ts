@@ -1,4 +1,4 @@
-import { escapeHtml, nextOffset } from "@nexly/utils";
+import { escapeHtml, nextCursor } from "@nexly/utils";
 import type { Router } from "@nexly/router";
 import { AppLayout } from "../../components/AppLayout/AppLayout";
 import { api } from "../../modules/api";
@@ -11,7 +11,7 @@ const PAGE_SIZE = 10;
 interface CommunityListConfig {
   title: string;
   empty: string;
-  load: (offset: number, limit: number) => Promise<ApiResult<CommunitiesResponse>>;
+  load: (cursor: string, limit: number) => Promise<ApiResult<CommunitiesResponse>>;
   subscriptions?: () => Promise<ApiResult<CommunitiesResponse>>;
 }
 
@@ -37,7 +37,7 @@ function rowTemplate(community: Community, showSubscribe: boolean): string {
   `;
 }
 
-/** Список сообществ с подгрузкой по смещению. */
+/** Список сообществ с подгрузкой по UUID-курсору. */
 class CommunityList {
   #config: CommunityListConfig;
   #onUnauthorized: () => void;
@@ -45,7 +45,8 @@ class CommunityList {
   #list: HTMLUListElement;
   #status: HTMLElement;
   #more: HTMLButtonElement;
-  #offset = 0;
+  #cursor = "";
+  #seenCursors = new Set<string>();
   #loadedUids = new Set<string>();
   #loading = false;
   #destroyed = false;
@@ -84,7 +85,7 @@ class CommunityList {
     this.#status.textContent = "Загружаем сообщества…";
     this.#more.disabled = true;
     const [{ status, data }, subscriptions] = await Promise.all([
-      this.#config.load(this.#offset, PAGE_SIZE),
+      this.#config.load(this.#cursor, PAGE_SIZE),
       this.#config.subscriptions?.(),
     ]);
     this.#loading = false;
@@ -113,11 +114,9 @@ class CommunityList {
       }
     }
     this.#list.insertAdjacentHTML("beforeend", rows.join(""));
-    const next = nextOffset(this.#offset, {
-      has_more: data.has_more,
-      next_cursor: data.offset + data.limit,
-    });
-    this.#offset = next.cursor;
+    this.#seenCursors.add(this.#cursor);
+    const next = nextCursor(this.#cursor, data, this.#seenCursors);
+    this.#cursor = next.cursor;
     this.#status.textContent = this.#loadedUids.size ? "" : this.#config.empty;
     this.#more.textContent = "Смотреть ещё";
     this.#more.hidden = !next.hasMore;
@@ -169,11 +168,11 @@ export class CommunitiesPage {
     `);
     const onUnauthorized = () => returnToLogin(this.#router);
     let firstSubscriptions: Promise<ApiResult<CommunitiesResponse>> | undefined;
-    const loadSubscriptions = (offset = 0, limit = PAGE_SIZE) => {
-      if (offset) {
-        return api.communitySubscriptions(offset, limit);
+    const loadSubscriptions = (cursor = "", limit = PAGE_SIZE) => {
+      if (cursor) {
+        return api.communitySubscriptions(cursor, limit);
       }
-      return firstSubscriptions ??= api.communitySubscriptions(0, PAGE_SIZE).then((response) => {
+      return firstSubscriptions ??= api.communitySubscriptions("", PAGE_SIZE).then((response) => {
         if (response.status !== 200) {
           firstSubscriptions = undefined;
         }

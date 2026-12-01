@@ -92,8 +92,8 @@ export class AppLayout {
   async #loadDiscovery(layout: HTMLElement): Promise<void> {
     const cards = layout.querySelectorAll<HTMLElement>(".app-layout__discovery-card");
     const [profiles, communities] = await Promise.all([
-      api.popularProfiles(0, 5),
-      api.popularCommunities(0, 5),
+      api.popularProfiles("", 5),
+      api.popularCommunities("", 5),
     ]);
     if (!layout.isConnected) {
       return;

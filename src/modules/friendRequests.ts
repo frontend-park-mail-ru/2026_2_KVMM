@@ -1,4 +1,3 @@
-import { nextOffset } from "@nexly/utils";
 import { api } from "./api";
 import type { ShortProfile } from "./api";
 
@@ -38,7 +37,8 @@ function set(value: number): void {
 async function load(): Promise<IncomingRequests | null> {
   const profiles: ShortProfile[] = [];
   const maxPages = refreshListeners.size ? Infinity : MAX_PAGES;
-  let cursor = 0;
+  let cursor = "";
+  const seenCursors = new Set<string>();
   let pageSize = 0;
   let hasMore = false;
   for (let page = 0; page < maxPages; page++) {
@@ -48,12 +48,13 @@ async function load(): Promise<IncomingRequests | null> {
     }
     pageSize ||= data.limit;
     profiles.push(...data.relationships.map(({ profile }) => profile));
-    const next = nextOffset(cursor, data);
-    hasMore = next.hasMore;
+    const nextCursor = data.has_more ? data.next_cursor ?? "" : "";
+    hasMore = nextCursor !== "" && !seenCursors.has(nextCursor);
     if (!hasMore) {
       break;
     }
-    cursor = next.cursor;
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
   }
   return { profiles, pageSize, hasMore };
 }
