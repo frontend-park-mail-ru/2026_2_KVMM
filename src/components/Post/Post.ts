@@ -1,5 +1,5 @@
 import { api } from "../../modules/api";
-import type { Post as PostData, RepostResponse } from "../../modules/api";
+import type { Post as PostData, PostComment, RepostResponse } from "../../modules/api";
 import { escapeHtml, formatDate } from "@nexly/utils";
 import commentIcon from "./icons/comment.svg";
 import editIcon from "./icons/edit.svg";
@@ -179,9 +179,9 @@ function template(
           <span class="post__action-icon post__like-icon" aria-hidden="true"></span>
           <span class="post__like-count" id="${likesId}">${escapeHtml(post.likes_count)}</span>
         </button>
-        <button class="post__action" type="button" disabled title="Комментарии пока недоступны" aria-label="Комментарии пока недоступны">
+        <button class="post__action post__comments-toggle" type="button" aria-label="Комментарии" aria-expanded="false">
           <img class="post__action-icon" draggable="false" src="${commentIcon}" width="20" height="20" alt="">
-          <span>${escapeHtml(post.comments_count)}</span>
+          <span class="post__comments-count">${escapeHtml(post.comments_count)}</span>
         </button>
         <button class="post__action post__repost" type="button" title="${reposted ? "Убрать репост со своей страницы" : "Поделиться на своей странице"}" aria-label="${reposted ? "Убрать репост" : "Сделать репост"}" aria-pressed="${reposted}">
           <span class="post__action-icon post__repost-icon" aria-hidden="true"></span>
@@ -190,6 +190,17 @@ function template(
         <p class="post__like-error" role="alert"></p>
         <p class="post__repost-status" role="status"></p>
       </footer>
+      <section class="post__comments" hidden aria-label="Комментарии">
+        <p class="post__comments-status" role="status"></p>
+        <div class="post__comments-list"></div>
+        <button class="post__more post__comments-more" type="button" hidden>Показать ещё</button>
+        <form class="post__comments-form">
+          <label class="post__comments-label">Комментарий
+            <textarea name="comment" maxlength="256" required placeholder="Напишите комментарий"></textarea>
+          </label>
+          <button type="submit">Отправить</button>
+        </form>
+      </section>
     </article>
   `;
 }
@@ -204,6 +215,13 @@ export class Post {
   #element: HTMLElement | null = null;
   #isUpdatingLike = false;
   #isReposting = false;
+  #comments: PostComment[] = [];
+  #commentsOpen = false;
+  #commentsLoaded = false;
+  #commentsLoading = false;
+  #commentsReloadPending = false;
+  #commentsSending = false;
+  #commentsCursor = "";
 
   /**
    * @param parent Список постов.
@@ -307,6 +325,17 @@ export class Post {
     element
       .querySelector(".post__repost")
       ?.addEventListener("click", () => void this.#repost());
+    element.querySelector(".post__comments-toggle")?.addEventListener("click", () => {
+      this.#commentsOpen = !this.#commentsOpen;
+      this.#renderComments();
+      if (this.#commentsOpen && !this.#commentsLoaded) {void this.#loadComments();}
+    });
+    element.querySelector(".post__comments-more")?.addEventListener("click", () => void this.#loadComments(true));
+    element.querySelector<HTMLFormElement>(".post__comments-form")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void this.#submitComment();
+    });
+    this.#renderComments();
     this.refreshLikeState();
     this.#refreshRepostState();
 
@@ -315,6 +344,76 @@ export class Post {
         this.#addShowMore(text);
       }
     });
+  }
+
+  #renderComments(): void {
+    const section = this.#element?.querySelector<HTMLElement>(".post__comments");
+    if (!section) {return;}
+    section.hidden = !this.#commentsOpen;
+    this.#element?.querySelector(".post__comments-toggle")?.setAttribute("aria-expanded", String(this.#commentsOpen));
+    const list = section.querySelector<HTMLElement>(".post__comments-list")!;
+    list.innerHTML = this.#comments.map((comment) => {
+      const author = comment.author;
+      const name = [author.surname, author.profile_name].filter(Boolean).join(" ") || author.nickname;
+      const link = author.uid ? `/profile/${encodeURIComponent(author.uid)}` : "";
+      const authorText = escapeHtml(name);
+      return `<article class="post__comment"><p class="post__comment-author">${link ? `<a href="${link}" data-link>${authorText}</a>` : authorText}</p><p class="post__comment-text">${escapeHtml(comment.text)}</p><time class="post__date" datetime="${escapeHtml(comment.created_at)}">${formatDate(comment.created_at)}</time></article>`;
+    }).join("");
+    section.querySelector<HTMLButtonElement>(".post__comments-more")!.hidden = !this.#commentsCursor;
+    this.#element!.querySelector<HTMLElement>(".post__comments-count")!.textContent = String(this.#post.comments_count);
+  }
+
+  async #loadComments(more = false): Promise<void> {
+    if (this.#commentsLoading) {return;}
+    this.#commentsLoading = true;
+    const status = this.#element?.querySelector<HTMLElement>(".post__comments-status");
+    if (status) {status.textContent = "Загрузка комментариев…";}
+    const response = await api.postComments(this.#post.uid, more ? this.#commentsCursor : "");
+    this.#commentsLoading = false;
+    if (this.#commentsReloadPending) {
+      this.#commentsReloadPending = false;
+      await this.#loadComments();
+      return;
+    }
+    if (!this.#element?.isConnected) {return;}
+    const currentStatus = this.#element.querySelector<HTMLElement>(".post__comments-status")!;
+    if (response.status !== 200 || !response.data || !("comments" in response.data)) {
+      currentStatus.textContent = serverErrorMessage(response, "Не удалось загрузить комментарии.");
+      return;
+    }
+    this.#comments = more ? [...this.#comments, ...response.data.comments] : response.data.comments;
+    this.#commentsCursor = response.data.has_more ? response.data.next_cursor ?? "" : "";
+    this.#commentsLoaded = true;
+    this.#renderComments();
+    currentStatus.textContent = this.#comments.length ? "" : "Пока нет комментариев.";
+  }
+
+  async #submitComment(): Promise<void> {
+    if (this.#commentsSending || !this.#element) {return;}
+    const form = this.#element.querySelector<HTMLFormElement>(".post__comments-form")!;
+    const input = form.elements.namedItem("comment") as HTMLTextAreaElement;
+    const text = input.value.trim();
+    if (!text) {return;}
+    if (!user.profile) {
+      this.#options.onUnauthorized?.();
+      return;
+    }
+    this.#commentsSending = true;
+    const button = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
+    button.disabled = true;
+    const response = await api.createPostComment(this.#post.uid, text);
+    this.#commentsSending = false;
+    button.disabled = false;
+    if (!this.#element?.isConnected) {return;}
+    if (response.status === 401) { this.#options.onUnauthorized?.(); return; }
+    if (response.status !== 201) {
+      this.#element.querySelector<HTMLElement>(".post__comments-status")!.textContent = serverErrorMessage(response, "Не удалось отправить комментарий.");
+      return;
+    }
+    input.value = "";
+    this.#post = { ...this.#post, comments_count: this.#post.comments_count + 1 };
+    this.#renderComments();
+    await this.#loadComments();
   }
 
   async #repost(): Promise<void> {

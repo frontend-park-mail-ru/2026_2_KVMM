@@ -284,3 +284,16 @@
     padding: 16px;
   }
 }
+
+.post__comments {
+  margin-top: 16px;
+  border-top: 1px solid #e8e8e8;
+  padding-top: 12px;
+}
+.post__comment { padding: 8px 0; border-bottom: 1px solid #eee; }
+.post__comment-author { font-weight: 600; margin: 0 0 4px; }
+.post__comment-text { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.post__comments-label { display: grid; gap: 4px; }
+.post__comments-form { display: grid; gap: 8px; margin-top: 12px; }
+.post__comments-form textarea { width: 100%; min-height: 64px; resize: vertical; }
+.post__comments-form button { justify-self: start; }
