@@ -16,7 +16,7 @@ user.onChange(() => { cachedChats = undefined; });
  * @returns Короткий профиль.
  */
 function toShortProfile(participant: ChatParticipant): ShortProfile {
-  return { ...participant, avatar_urls: participant.avatar_urls?.[0] ?? "" };
+  return { ...participant, avatar_urls: participant.avatar_url ?? participant.avatar_urls?.[0] ?? "" };
 }
 
 /**

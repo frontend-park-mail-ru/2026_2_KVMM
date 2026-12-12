@@ -39,6 +39,18 @@ export interface PostAuthor {
 /**
  * Пост ленты.
  */
+export interface PostComment {
+  text: string;
+  author: ShortProfile;
+  created_at: string;
+}
+
+export interface PostCommentsResponse {
+  comments: PostComment[];
+  has_more: boolean;
+  next_cursor?: string;
+}
+
 export interface Post {
   uid: string;
   post_text?: string;
@@ -163,7 +175,7 @@ export interface CommunityAdminsResponse extends CursorPage {
 }
 
 /**
- * Участник чата. Бэк присылает профиль целиком, а аватарку — списком из одной последней. Фронт берёт только имя и аватарку.
+ * Краткие данные собеседника и его текущая аватарка.
  */
 export interface ChatParticipant {
   uid: string;
@@ -171,6 +183,8 @@ export interface ChatParticipant {
   profile_name?: string;
   surname?: string;
   patronymic?: string;
+  avatar_url?: string;
+  /** Совместимость с прежним ответом сервера. */
   avatar_urls?: string[];
 }
 
@@ -595,6 +609,10 @@ export const api = {
       "DELETE",
       `/posts/delete?post_uid=${encodeURIComponent(postUid)}`,
     ),
+  postComments: (postUid: string, cursor = "") =>
+    request<PostCommentsResponse>("GET", `/posts/${encodeURIComponent(postUid)}/comments?${postPageQuery(cursor, 20)}`, { cache: "no-store" }),
+  createPostComment: (postUid: string, text: string) =>
+    request<null>("POST", `/posts/${encodeURIComponent(postUid)}/comments`, { body: { text } }),
   likePost: (postUid: string) =>
     request<unknown>("PUT", `/posts/${encodeURIComponent(postUid)}/like`),
   unlikePost: (postUid: string) =>
