@@ -39,7 +39,15 @@ export interface PostAuthor {
 /**
  * Пост ленты.
  */
+export interface Attachment {
+  uid: string;
+  name: string;
+  size: number;
+  url: string;
+}
+
 export interface PostComment {
+  attachments?: Attachment[];
   text: string;
   author: ShortProfile;
   created_at: string;
@@ -52,6 +60,7 @@ export interface PostCommentsResponse {
 }
 
 export interface Post {
+  attachments?: Attachment[];
   uid: string;
   post_text?: string;
   author_profile_uid?: string;
@@ -422,6 +431,11 @@ function searchQuery(query: string, cursor: string, limit?: number): URLSearchPa
  * Запросы к API бэкенда. Каждый возвращает { status, data }, status 0 — сервер недоступен. Изменяющие запросы сами добавляют CSRF-токен текущей сессии.
  */
 export const api = {
+  uploadAttachment: (file: File) => {
+    const body = new FormData();
+    body.append("file", file);
+    return request<Attachment>("POST", "/attachments", { body });
+  },
   me: () => request<Session>("GET", "/auth/me"),
   login: (login: string, password: string) =>
     request<Session>("POST", "/auth/login", { body: { login, password } }),
@@ -499,9 +513,9 @@ export const api = {
     params.set("community_uid", uid);
     return request<FeedResponse>("GET", `/community-posts/list?${params}`);
   },
-  suggestCommunityPost: (communityUid: string, text: string) =>
+  suggestCommunityPost: (communityUid: string, text: string, attachments: string[] = []) =>
     request<Post>("POST", "/community-posts/suggestions", {
-      body: { community_uid: communityUid, post_text: text },
+      body: { community_uid: communityUid, post_text: text, attachment_uids: attachments },
     }),
   communitySuggestions: (uid: string, cursor: string, limit: number) => {
     const params = postPageQuery(cursor, limit);
@@ -522,9 +536,9 @@ export const api = {
     const params = new URLSearchParams({ repost_from: postUid });
     return request<RemoveRepostResponse>("DELETE", `/posts/repost?${params}`);
   },
-  saveCommunityPost: (communityUid: string, text: string, postUid?: string) =>
+  saveCommunityPost: (communityUid: string, text: string, postUid?: string, attachments: string[] = []) =>
     request<Post>(postUid ? "PATCH" : "POST", postUid ? "/community-posts/update" : "/community-posts/create", {
-      body: { community_uid: communityUid, post_uid: postUid, post_text: text },
+      body: { community_uid: communityUid, post_uid: postUid, post_text: text, attachment_uids: attachments },
     }),
   deleteCommunityPost: (communityUid: string, postUid: string) => {
     const params = new URLSearchParams({ community_uid: communityUid, post_uid: postUid });
@@ -598,11 +612,11 @@ export const api = {
     }>(
       "GET", "/posts/runtime", { cache: "no-store", signal },
     ),
-  createPost: (text: string) =>
-    request<Post>("POST", "/posts/create", { body: { post_text: text } }),
-  updatePost: (postUid: string, text: string) =>
+  createPost: (text: string, attachments: string[] = []) =>
+    request<Post>("POST", "/posts/create", { body: { post_text: text, attachment_uids: attachments } }),
+  updatePost: (postUid: string, text: string, attachments: string[] = []) =>
     request<Post>("PATCH", "/posts/update", {
-      body: { post_uid: postUid, post_text: text },
+      body: { post_uid: postUid, post_text: text, attachment_uids: attachments },
     }),
   deletePost: (postUid: string) =>
     request<null>(
@@ -611,8 +625,8 @@ export const api = {
     ),
   postComments: (postUid: string, cursor = "") =>
     request<PostCommentsResponse>("GET", `/posts/${encodeURIComponent(postUid)}/comments?${postPageQuery(cursor, 20)}`, { cache: "no-store" }),
-  createPostComment: (postUid: string, text: string) =>
-    request<null>("POST", `/posts/${encodeURIComponent(postUid)}/comments`, { body: { text } }),
+  createPostComment: (postUid: string, text: string, attachments: string[] = []) =>
+    request<null>("POST", `/posts/${encodeURIComponent(postUid)}/comments`, { body: { text, attachment_uids: attachments } }),
   likePost: (postUid: string) =>
     request<unknown>("PUT", `/posts/${encodeURIComponent(postUid)}/like`),
   unlikePost: (postUid: string) =>

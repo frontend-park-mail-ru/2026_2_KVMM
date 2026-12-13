@@ -1,3 +1,4 @@
+import { attachmentsTemplate, uploadAttachments } from "../../modules/attachments";
 import sendIcon from "./icons/send.svg";
 import { api } from "../../modules/api";
 import type { Chat, ChatMessage } from "../../modules/api";
@@ -55,6 +56,7 @@ function messageTemplate(message: ChatMessage, myUid: string, parent?: ChatMessa
         <blockquote class="conversation__quote">${escapeHtml(parent?.message_text ?? "Исходное сообщение недоступно")}</blockquote>
       ` : ""}
       ${text}
+      ${attachmentsTemplate(message.attachments)}
       <div class="conversation__message-meta">
         ${message.message_text !== null ? '<button class="conversation__reply" type="button" data-action="reply">Ответить</button>' : ""}
         <time class="conversation__date" datetime="${escapeHtml(message.created_at)}">${formatDate(message.created_at)}</time>
@@ -101,6 +103,7 @@ const TEMPLATE = `
         <button type="button" aria-label="Отменить ответ">×</button>
       </div>
       <form class="conversation__form" novalidate>
+        <label>Файлы<input class="conversation__files" type="file" multiple></label>
         <textarea class="conversation__input" name="message" rows="1" maxlength="${MAX_LENGTH}" placeholder="Введите текст сообщения" aria-label="Сообщение"></textarea>
         <button class="conversation__send" type="submit" aria-label="Отправить">
           <img class="conversation__send-icon" src="${sendIcon}" width="21" height="21" alt="" draggable="false">
@@ -450,14 +453,19 @@ export class ConversationPage {
       return;
     }
     const text = this.#input.value.trim();
-    if (!text) {
+    const filesInput = this.#form.querySelector<HTMLInputElement>(".conversation__files")!;
+    const files = Array.from(filesInput.files ?? []);
+    if (!text && !files.length) {
       this.#setError(ERRORS.empty);
       this.#input.focus();
       return;
     }
     this.#setError("");
     this.#setFormDisabled(true);
-    const result = await chatSocket.send(this.#chatUid, text, this.#replyTo?.uid);
+    let attachments: string[];
+    try { attachments = await uploadAttachments(files); }
+    catch (error) { this.#setFormDisabled(false); this.#setError(error instanceof Error ? error.message : "Не удалось загрузить файлы."); return; }
+    const result = await chatSocket.send(this.#chatUid, text, this.#replyTo?.uid, attachments);
     if (this.#isDestroyed) {
       return;
     }
@@ -473,6 +481,7 @@ export class ConversationPage {
     if (result.ok) {
       this.#setReply();
       this.#input.value = "";
+      this.#form.querySelector<HTMLInputElement>(".conversation__files")!.value = "";
       this.#fitInput();
       this.#addMessage(result.message);
       this.#input.focus();

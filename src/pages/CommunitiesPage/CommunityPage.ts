@@ -1,3 +1,4 @@
+import { uploadAttachments } from "../../modules/attachments";
 import { escapeHtml } from "@nexly/utils";
 import type { RouteParams, Router } from "@nexly/router";
 import { AppLayout } from "../../components/AppLayout/AppLayout";
@@ -144,7 +145,7 @@ export class CommunityPage {
     if (canModeratePosts || canSuggest) {
       this.#suggestionStatus = main.querySelector<HTMLElement>(".community__suggestion-status") ?? undefined;
       this.#editor = new PostEditor(main, {
-        onSubmit: (text, post) => void this.#savePost(text, post, canSuggest),
+        onSubmit: (text, post, files) => void this.#savePost(text, post, canSuggest, files),
         onDelete: canModeratePosts ? (post) => void this.#deletePost(post) : undefined,
         createLabel: canSuggest ? "Предложить пост" : undefined,
         submitLabel: canSuggest ? "Отправить на модерацию" : undefined,
@@ -206,14 +207,17 @@ export class CommunityPage {
     this.#router.navigate(communityPath(community.uid), true);
   }
 
-  async #savePost(text: string, post: Post | null, suggest: boolean): Promise<void> {
+  async #savePost(text: string, post: Post | null, suggest: boolean, files: File[]): Promise<void> {
     this.#editor?.setBusy(true);
     if (this.#suggestionStatus) {
       this.#suggestionStatus.textContent = "";
     }
+    let attachments: string[];
+    try { attachments = await uploadAttachments(files); }
+    catch (error) { this.#editor?.setBusy(false); this.#editor?.setError(error instanceof Error ? error.message : "Не удалось загрузить файлы."); return; }
     const response = suggest
-      ? await api.suggestCommunityPost(this.#uid, text)
-      : await api.saveCommunityPost(this.#uid, text, post?.uid);
+      ? await api.suggestCommunityPost(this.#uid, text, attachments)
+      : await api.saveCommunityPost(this.#uid, text, post?.uid, attachments);
     if (this.#destroyed) {
       return;
     }

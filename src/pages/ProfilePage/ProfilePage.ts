@@ -1,3 +1,4 @@
+import { uploadAttachments } from "../../modules/attachments";
 import { api, isSession } from "../../modules/api";
 import type {
   ApiResult,
@@ -117,7 +118,7 @@ export class ProfilePage {
     this.#profileEditor.render();
 
     this.#editor = new PostEditor(main, {
-      onSubmit: (text, post) => this.#save(text, post),
+      onSubmit: (text, post, files) => this.#save(text, post, files),
       onDelete: (post) => this.#delete(post),
     });
     this.#editor.render();
@@ -499,12 +500,16 @@ export class ProfilePage {
    * Создаёт пост или сохраняет правку и сразу показывает результат в списке.
    * @param text Текст поста.
    * @param post Изменяемый пост или null для нового.
+   * @param files Выбранные файлы.
    */
-  async #save(text: string, post: PostData | null): Promise<void> {
+  async #save(text: string, post: PostData | null, files: File[]): Promise<void> {
     this.#editor.setBusy(true);
+    let attachments: string[];
+    try { attachments = await uploadAttachments(files); }
+    catch (error) { this.#editor.setBusy(false); this.#editor.setError(error instanceof Error ? error.message : "Не удалось загрузить файлы."); return; }
     const response = post
-      ? await api.updatePost(post.uid, text)
-      : await api.createPost(text);
+      ? await api.updatePost(post.uid, text, attachments)
+      : await api.createPost(text, attachments);
     if (this.#isDestroyed) {
       return;
     }

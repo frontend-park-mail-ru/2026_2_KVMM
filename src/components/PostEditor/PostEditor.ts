@@ -7,7 +7,7 @@ import { Input } from "../Input/Input";
  * Обработчики формы: сохранить текст (post — правка, null — новый пост) и удалить пост.
  */
 export interface PostEditorHandlers {
-  onSubmit: (text: string, post: PostData | null) => void;
+  onSubmit: (text: string, post: PostData | null, files: File[]) => void;
   onDelete?: (post: PostData) => void;
   maxTextLength?: number;
   createLabel?: string;
@@ -26,6 +26,7 @@ function template(): string {
       <button class="button button_outline post-editor__open" type="button">Создать пост</button>
       <form class="post-editor__form post-editor__form_hidden" novalidate>
         <div class="post-editor__field"></div>
+        <label class="post-editor__files">Вложения (до 5 файлов по 10 МиБ)<input type="file" name="files" multiple></label>
         <p id="post-editor-count" class="post-editor__counter"></p>
         <p class="post-editor__error" role="alert"></p>
         <div class="post-editor__actions">
@@ -111,8 +112,9 @@ export class PostEditor {
     this.#form.addEventListener("submit", (event) => {
       event.preventDefault();
       this.setError("");
-      if (this.#text.validate()) {
-        this.#handlers.onSubmit(trimPostText(this.#text.value), this.#post);
+      const files = Array.from((this.#form.elements.namedItem("files") as HTMLInputElement).files ?? []);
+      if ((!trimPostText(this.#text.value) && (files.length > 0 || Boolean(this.#post?.attachments?.length))) || this.#text.validate()) {
+        this.#handlers.onSubmit(trimPostText(this.#text.value), this.#post, files);
       }
     });
     this.#form.addEventListener("click", (event) => {
@@ -154,6 +156,7 @@ export class PostEditor {
    */
   close(): void {
     this.#post = null;
+    (this.#form.elements.namedItem("files") as HTMLInputElement).value = "";
     this.#text.value = "";
     this.#text.setError("");
     this.#updateCounter();
@@ -219,6 +222,7 @@ export class PostEditor {
    */
   #show(post: PostData | null): void {
     this.#post = post;
+    (this.#form.elements.namedItem("files") as HTMLInputElement).value = "";
     this.#text.value = post?.post_text ?? "";
     this.#text.setError("");
     this.#updateCounter();
