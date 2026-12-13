@@ -1,3 +1,4 @@
+import { bindStickerAdmin } from "./stickers";
 import { listEntries, redirectOnAccessDenied } from "./api";
 import type { Entry } from "./api";
 import { bindAdminManager } from "./admins";
@@ -94,22 +95,23 @@ if (filters && table && status && retry && create && editor) {
 
 const keyWorkspace = document.getElementById("onlineconf-keys");
 const adminWorkspace = document.getElementById("onlineconf-admins");
+const stickerWorkspace = document.getElementById("onlineconf-stickers");
 const showKeys = document.getElementById("onlineconf-show-keys");
 const showAdmins = document.getElementById("onlineconf-show-admins");
+const showStickers = document.getElementById("onlineconf-show-stickers");
 
-if (keyWorkspace && adminWorkspace && showKeys && showAdmins) {
+if (keyWorkspace && adminWorkspace && stickerWorkspace && showKeys && showAdmins && showStickers) {
   const refreshAdmins = bindAdminManager(adminWorkspace);
-  const selectSection = (admins: boolean): void => {
-    keyWorkspace.hidden = admins;
-    adminWorkspace.hidden = !admins;
-    showKeys.setAttribute("aria-pressed", String(!admins));
-    showAdmins.setAttribute("aria-pressed", String(admins));
+  const refreshStickers = bindStickerAdmin(stickerWorkspace);
+  const selectSection = (section: "keys" | "admins" | "stickers"): void => {
+    keyWorkspace.hidden = section !== "keys";
+    adminWorkspace.hidden = section !== "admins";
+    stickerWorkspace.hidden = section !== "stickers";
+    showKeys.setAttribute("aria-pressed", String(section === "keys"));
+    showAdmins.setAttribute("aria-pressed", String(section === "admins"));
+    showStickers.setAttribute("aria-pressed", String(section === "stickers"));
   };
-  showKeys.addEventListener("click", () => selectSection(false));
-  showAdmins.addEventListener("click", () => {
-    if (adminWorkspace.hidden) {
-      selectSection(true);
-      refreshAdmins();
-    }
-  });
+  showKeys.addEventListener("click", () => selectSection("keys"));
+  showAdmins.addEventListener("click", () => { selectSection("admins"); refreshAdmins(); });
+  showStickers.addEventListener("click", () => { selectSection("stickers"); refreshStickers(); });
 }

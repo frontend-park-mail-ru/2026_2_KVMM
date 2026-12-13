@@ -1,7 +1,7 @@
 import { attachmentsTemplate, uploadAttachments } from "../../modules/attachments";
 import sendIcon from "./icons/send.svg";
 import { api } from "../../modules/api";
-import type { Chat, ChatMessage } from "../../modules/api";
+import type { Chat, ChatMessage, StickerPack } from "../../modules/api";
 import type { Router, RouteParams } from "@nexly/router";
 import { user } from "../../modules/user";
 import { chatSocket } from "../../modules/chatSocket";
@@ -46,19 +46,20 @@ const STICK_TO_BOTTOM = 120;
  */
 function messageTemplate(message: ChatMessage, myUid: string, parent?: ChatMessage): string {
   const mine = message.author_uid === myUid ? " conversation__message_mine" : "";
-  const text =
-    message.message_text === null
-      ? `<p class="conversation__text conversation__text_deleted">${DELETED}</p>`
-      : `<p class="conversation__text">${escapeHtml(message.message_text)}</p>`;
+  const hasContent = Boolean(message.sticker || message.attachments?.length);
+  const text = message.message_text === null
+    ? (hasContent ? "" : `<p class="conversation__text conversation__text_deleted">${DELETED}</p>`)
+    : `<p class="conversation__text">${escapeHtml(message.message_text)}</p>`;
   return `
     <li class="conversation__message${mine}" data-uid="${escapeHtml(message.uid)}">
       ${message.reply_from ? `
-        <blockquote class="conversation__quote">${escapeHtml(parent?.message_text ?? "Исходное сообщение недоступно")}</blockquote>
+        <blockquote class="conversation__quote">${escapeHtml(parent?.sticker ? "Стикер" : parent?.attachments?.length ? "Вложение" : parent?.message_text ?? "Исходное сообщение недоступно")}</blockquote>
       ` : ""}
       ${text}
       ${attachmentsTemplate(message.attachments)}
+      ${message.sticker ? `<img class="conversation__sticker" src="${escapeHtml(message.sticker.image_url)}" alt="${escapeHtml(message.sticker.description || "Стикер")}" loading="lazy">` : ""}
       <div class="conversation__message-meta">
-        ${message.message_text !== null ? '<button class="conversation__reply" type="button" data-action="reply">Ответить</button>' : ""}
+        ${message.message_text !== null || hasContent ? '<button class="conversation__reply" type="button" data-action="reply">Ответить</button>' : ""}
         <time class="conversation__date" datetime="${escapeHtml(message.created_at)}">${formatDate(message.created_at)}</time>
       </div>
     </li>
@@ -102,6 +103,11 @@ const TEMPLATE = `
         <p></p>
         <button type="button" aria-label="Отменить ответ">×</button>
       </div>
+      <section class="conversation__stickers" hidden aria-label="Стикеры">
+        <p class="conversation__stickers-status" role="status"></p>
+        <div class="conversation__sticker-packs"></div>
+      </section>
+      <button class="conversation__stickers-toggle" type="button" aria-expanded="false">Стикеры</button>
       <form class="conversation__form" novalidate>
         <label>Файлы<input class="conversation__files" type="file" multiple></label>
         <textarea class="conversation__input" name="message" rows="1" maxlength="${MAX_LENGTH}" placeholder="Введите текст сообщения" aria-label="Сообщение"></textarea>
@@ -206,6 +212,19 @@ export class ConversationPage {
       },
       true,
     );
+    const panel = find<HTMLElement>(".conversation__stickers");
+    const toggle = find<HTMLButtonElement>(".conversation__stickers-toggle");
+    toggle.addEventListener("click", () => {
+      panel.hidden = !panel.hidden;
+      toggle.setAttribute("aria-expanded", String(!panel.hidden));
+      if (!panel.hidden) {void this.#loadStickerPacks();}
+    });
+    panel.addEventListener("click", (event) => {
+      const button = (event.target as Element).closest<HTMLButtonElement>("button[data-sticker],button[data-pack]");
+      if (!button) {return;}
+      if (button.dataset.sticker) {void this.#sendSticker(button.dataset.sticker);}
+      if (button.dataset.pack) {void this.#changeStickerPack(button.dataset.pack, button.dataset.installed !== "true");}
+    });
     this.#form.addEventListener("submit", (event) => {
       event.preventDefault();
       this.#submit();
@@ -448,6 +467,51 @@ export class ConversationPage {
   /**
    * Отправляет сообщение через сокет. Пустое не отправляется, пока идёт отправка, поле и кнопка заблокированы.
    */
+  async #loadStickerPacks(): Promise<void> {
+    const panel = this.#root.querySelector<HTMLElement>(".conversation__stickers");
+    if (!panel) {return;}
+    const status = panel.querySelector<HTMLElement>(".conversation__stickers-status")!;
+    status.textContent = "Загрузка стикеров…";
+    const response = await api.stickerPacks();
+    if (this.#isDestroyed) {return;}
+    if (response.status !== 200 || !response.data || !("packs" in response.data)) {
+      status.textContent = "Не удалось загрузить стикерпаки.";
+      return;
+    }
+    const packs: StickerPack[] = response.data.packs;
+    status.textContent = packs.length ? "" : "Стикерпаков пока нет.";
+    panel.querySelector<HTMLElement>(".conversation__sticker-packs")!.innerHTML = packs.map((pack) => `
+      <section class="conversation__sticker-pack">
+        <div class="conversation__sticker-heading"><strong>${escapeHtml(pack.name)}</strong>
+          <button type="button" data-pack="${escapeHtml(pack.uid)}" data-installed="${pack.installed}">${pack.installed ? "Убрать" : "Добавить"}</button></div>
+        ${pack.installed ? `<div class="conversation__sticker-grid">${pack.stickers.map((sticker) => `<button type="button" data-sticker="${escapeHtml(sticker.uid)}" aria-label="Отправить стикер"><img src="${escapeHtml(sticker.image_url)}" alt="${escapeHtml(sticker.description || "Стикер")}" loading="lazy"></button>`).join("")}</div>` : `<img class="conversation__sticker-cover" src="${escapeHtml(pack.cover_url)}" alt="">`}
+      </section>`).join("");
+  }
+
+  async #changeStickerPack(uid: string, install: boolean): Promise<void> {
+    const response = await api.setStickerPack(uid, install);
+    if (response.status !== 204) {
+      this.#root.querySelector<HTMLElement>(".conversation__stickers-status")!.textContent = "Не удалось изменить стикерпак.";
+      return;
+    }
+    await this.#loadStickerPacks();
+  }
+
+  async #sendSticker(uid: string): Promise<void> {
+    if (this.#send.disabled) {return;}
+    this.#setError("");
+    this.#setFormDisabled(true);
+    const result = await chatSocket.send(this.#chatUid, "", this.#replyTo?.uid, undefined, uid);
+    if (this.#isDestroyed) {return;}
+    this.#setFormDisabled(false);
+    if (result.ok) {
+      this.#setReply();
+      this.#addMessage(result.message);
+    } else {
+      this.#setError(OFFLINE_CODES.has(result.code) ? ERRORS.offline : ERRORS.failed);
+    }
+  }
+
   async #submit(): Promise<void> {
     if (this.#send.disabled) {
       return;
@@ -500,7 +564,7 @@ export class ConversationPage {
     this.#replyTo = message;
     this.#replyDraft.hidden = !message;
     const preview = this.#replyDraft.querySelector("p") as HTMLElement;
-    preview.textContent = message ? `Ответ на: ${message.message_text ?? DELETED}` : "";
+    preview.textContent = message ? `Ответ на: ${message.sticker ? "Стикер" : message.attachments?.length ? "Вложение" : message.message_text ?? DELETED}` : "";
   }
 
   /**

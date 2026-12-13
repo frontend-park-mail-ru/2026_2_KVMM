@@ -46,6 +46,16 @@ export interface Attachment {
   url: string;
 }
 
+export interface Sticker { uid: string; image_url: string; description?: string }
+export interface StickerPack {
+  uid: string;
+  name: string;
+  cover_url: string;
+  published: boolean;
+  installed: boolean;
+  stickers: Sticker[];
+}
+
 export interface PostComment {
   attachments?: Attachment[];
   text: string;
@@ -431,6 +441,10 @@ function searchQuery(query: string, cursor: string, limit?: number): URLSearchPa
  * Запросы к API бэкенда. Каждый возвращает { status, data }, status 0 — сервер недоступен. Изменяющие запросы сами добавляют CSRF-токен текущей сессии.
  */
 export const api = {
+  stickerPacks: (mine = false) =>
+    request<{ packs: StickerPack[] }>("GET", `/sticker-packs${mine ? "?mine=1" : ""}`, { cache: "no-store" }),
+  setStickerPack: (uid: string, install: boolean) =>
+    request<null>(install ? "PUT" : "DELETE", `/sticker-packs/${encodeURIComponent(uid)}/install`),
   uploadAttachment: (file: File) => {
     const body = new FormData();
     body.append("file", file);

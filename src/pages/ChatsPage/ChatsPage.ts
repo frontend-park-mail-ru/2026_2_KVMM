@@ -37,7 +37,7 @@ function previewText(chat: Chat): string {
   if (!chat.last_message) {
     return NO_MESSAGES;
   }
-  return chat.last_message.message_text ?? DELETED;
+  return chat.last_message.sticker ? "Стикер" : chat.last_message.attachments?.length ? "Вложение" : chat.last_message.message_text ?? DELETED;
 }
 
 /**

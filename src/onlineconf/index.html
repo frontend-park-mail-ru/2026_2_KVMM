@@ -18,6 +18,7 @@
 
       <nav class="onlineconf__navigation" aria-label="Разделы OnlineConf">
         <button id="onlineconf-show-keys" class="onlineconf__button" type="button" aria-controls="onlineconf-keys" aria-pressed="true">Ключи</button>
+        <button id="onlineconf-show-stickers" class="onlineconf__button" type="button" aria-controls="onlineconf-stickers" aria-pressed="false">Стикерпаки</button>
         <button id="onlineconf-show-admins" class="onlineconf__button" type="button" aria-controls="onlineconf-admins" aria-pressed="false">Администраторы</button>
       </nav>
 
@@ -136,6 +137,19 @@
           </form>
         </section>
       </div>
+
+      <section id="onlineconf-stickers" class="onlineconf__panel" hidden>
+        <h2 class="onlineconf__section-title">Стикерпаки</h2>
+        <form id="sticker-admin-form">
+          <label class="onlineconf__field">Название <input name="name" maxlength="100" required></label>
+          <label class="onlineconf__field">От 3 до 30 PNG или WebP, до 1 МиБ каждый и 16 МиБ суммарно<input name="stickers" type="file" accept="image/png,image/webp" multiple></label>
+          <p>Файлы можно выбирать несколько раз. Выберите обложку и при необходимости измените порядок.</p>
+          <div id="sticker-admin-preview" class="sticker-admin__preview"></div>
+          <button type="submit" class="onlineconf__button onlineconf__button_primary">Опубликовать</button>
+        </form>
+        <p id="sticker-admin-status" role="status"></p>
+        <div id="sticker-admin-list"></div>
+      </section>
 
       <section id="onlineconf-admins" class="onlineconf__panel onlineconf__admins" aria-labelledby="onlineconf-admins-title" hidden>
         <h2 id="onlineconf-admins-title" class="onlineconf__section-title">Администраторы</h2>

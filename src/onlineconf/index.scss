@@ -368,3 +368,8 @@
     }
   }
 }
+
+.sticker-admin__preview { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; }
+.sticker-admin__item { display: grid; gap: 4px; width: 120px; overflow-wrap: anywhere; }
+.sticker-admin__item img, .sticker-admin__pack img { width: 80px; height: 80px; object-fit: contain; }
+.sticker-admin__pack { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
