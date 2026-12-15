@@ -3,6 +3,8 @@ import type { Router } from "@nexly/router";
 import { user } from "../../modules/user";
 import { AppLayout } from "../../components/AppLayout/AppLayout";
 import { PostList } from "../../components/PostList/PostList";
+import { mountSnowbank } from "../../modules/snow";
+import { postRuntime } from "../../modules/postRuntime";
 
 const MESSAGES = {
   loading: "Загружаем ленту",
@@ -12,12 +14,14 @@ const MESSAGES = {
 };
 
 /**
- * Страница ленты: шапка с выходом, меню разделов, посты всех пользователей, подгрузка при прокрутке и кнопка «Показать новые посты», когда появились свежие.
+ * Страница ленты: меню разделов, посты всех пользователей и подгрузка при прокрутке.
  */
 export class FeedPage {
   #parent: HTMLElement;
   #router: Router;
   #list: PostList | null = null;
+  #stopSnow?: () => void;
+  #stopRuntimeWatch?: () => void;
 
   /**
    * @param parent Контейнер страницы.
@@ -33,6 +37,14 @@ export class FeedPage {
    */
   render(): void {
     const main = new AppLayout(this.#parent, this.#router, "feed").render();
+    const syncSnowbank = (): void => {
+      if (postRuntime.snowEnabled) {
+        this.#stopSnow ??= mountSnowbank(main);
+      } else {
+        this.#stopSnow?.();
+        this.#stopSnow = undefined;
+      }
+    };
     this.#list = new PostList(main, {
       load: (cursor, limit) => api.feed(cursor, limit),
       messages: MESSAGES,
@@ -45,6 +57,8 @@ export class FeedPage {
       },
     });
     this.#list.render();
+    syncSnowbank();
+    this.#stopRuntimeWatch = postRuntime.onChange(syncSnowbank);
   }
 
   /**
@@ -52,5 +66,7 @@ export class FeedPage {
    */
   destroy(): void {
     this.#list?.destroy();
+    this.#stopRuntimeWatch?.();
+    this.#stopSnow?.();
   }
 }

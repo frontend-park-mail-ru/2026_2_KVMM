@@ -623,6 +623,7 @@ export const api = {
       max_text_length: number;
       likes_enabled: boolean;
       "frontend.setting"?: boolean;
+      "frontend.snow_enabled"?: boolean;
     }>(
       "GET", "/posts/runtime", { cache: "no-store", signal },
     ),

@@ -35,6 +35,27 @@ textarea {
 }
 
 input,
+select,
+textarea {
+  color: inherit;
+}
+
+[data-theme="dark"] {
+  .sidebar__item:not([aria-current="page"]) .sidebar__icon,
+  .sidebar__item[href="/settings"] .sidebar__icon,
+  .post__edit-icon,
+  img.post__action-icon,
+  .conversation__send-icon {
+    filter: invert(1);
+  }
+
+  .sidebar__badge,
+  .search-results__tabs a[aria-current] {
+    background: var(--color-primary);
+  }
+}
+
+input,
 textarea {
   cursor: text;
 }
@@ -65,6 +86,12 @@ input[type="file"] {
 
   &[hidden] {
     display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .scroll-top {
+    bottom: calc(72px + env(safe-area-inset-bottom));
   }
 }
 

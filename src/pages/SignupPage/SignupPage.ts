@@ -112,8 +112,8 @@ const STEPS: Record<string, Step> = {
     modes: true,
     slogan: true,
     actions: [
-      { kind: "register", style: "secondary", label: "Зарегистрироваться" },
-      { kind: "login", style: "primary", label: "Войти" },
+      { kind: "register", style: "primary", label: "Зарегистрироваться" },
+      { kind: "login", style: "outline", label: "Войти" },
     ],
   },
   "/signup/about": {

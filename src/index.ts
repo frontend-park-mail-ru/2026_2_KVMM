@@ -7,6 +7,7 @@ import { friendRequests } from "./modules/friendRequests";
 import { network } from "./modules/network";
 import { renderOfflineBanner } from "./components/OfflineBanner/OfflineBanner";
 import { watchAvatars } from "./modules/avatar";
+import { initTheme } from "./modules/theme";
 import { Router } from "@nexly/router";
 import { LoginPage } from "./pages/LoginPage/LoginPage";
 import { SignupPage } from "./pages/SignupPage/SignupPage";
@@ -93,6 +94,12 @@ user.onChange(() => {
   }
 });
 
+initTheme();
+const syncSnow = (): void => {
+  document.documentElement.classList.toggle("snow-enabled", postRuntime.snowEnabled);
+};
+postRuntime.onChange(syncSnow);
+syncSnow();
 postRuntime.watch();
 renderOfflineBanner(document.body);
 watchAvatars();

@@ -61,7 +61,7 @@ const MODE_FIELDS: Record<LoginMode, LoginField[]> = {
 
 const ACTIONS: Record<LoginMode, string> = {
   password:
-    '<button class="button button_primary" type="submit">Войти</button><a class="button button_secondary" href="/signup" data-link>Зарегистрироваться</a>',
+    '<button class="button button_secondary" type="submit">Войти</button><a class="button button_outline auth-card__register-link" href="/signup" data-link>Зарегистрироваться</a>',
   code: '<button class="button button_primary" type="submit">Отправить код</button>',
 };
 

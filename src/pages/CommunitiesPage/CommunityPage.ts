@@ -40,15 +40,17 @@ function communityTemplate(community: CommunityDetails): string {
   `;
   return `
     <section class="community__card">
-      ${communityAvatar(community)}
-      <div class="community__info">
-        <h1 class="community__name">${escapeHtml(name)}</h1>
-        <p class="community__meta">Подписчики ${formatCount.format(count)}</p>
-        <p class="community__meta">${subscribed ? "Вы подписаны" : "Вы не подписаны"}</p>
-        <div class="community__actions">${subscription}${edit}${remove}</div>
+      <div class="community__heading">
+        ${communityAvatar(community)}
+        <div class="community__info">
+          <h1 class="community__name">${escapeHtml(name)}</h1>
+          <p class="community__meta">Подписчики ${formatCount.format(count)}</p>
+          <p class="community__meta">${subscribed ? "Вы подписаны" : "Вы не подписаны"}</p>
+          <div class="community__actions">${subscription}${edit}${remove}</div>
+        </div>
       </div>
+      ${description}
     </section>
-    ${description}
     <div class="community__topics" hidden><span>Тематики:</span><ul></ul></div>
     <p class="community__action-error" role="alert"></p>
     <details class="community__subscribers"><summary>Подписчики</summary></details>

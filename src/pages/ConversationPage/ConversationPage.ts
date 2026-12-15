@@ -1,3 +1,4 @@
+import { filePicker, bindFilePicker, clearFiles } from "../../modules/filePicker";
 import { attachmentsTemplate, uploadAttachments } from "../../modules/attachments";
 import sendIcon from "./icons/send.svg";
 import { api } from "../../modules/api";
@@ -103,19 +104,19 @@ const TEMPLATE = `
         <p></p>
         <button type="button" aria-label="Отменить ответ">×</button>
       </div>
-      <section class="conversation__stickers" hidden aria-label="Стикеры">
-        <p class="conversation__stickers-status" role="status"></p>
-        <div class="conversation__sticker-packs"></div>
-      </section>
-      <button class="conversation__stickers-toggle" type="button" aria-expanded="false">Стикеры</button>
       <form class="conversation__form" novalidate>
-        <label>Файлы<input class="conversation__files" type="file" multiple></label>
         <textarea class="conversation__input" name="message" rows="1" maxlength="${MAX_LENGTH}" placeholder="Введите текст сообщения" aria-label="Сообщение"></textarea>
+        <button class="conversation__stickers-toggle" type="button" aria-expanded="false" aria-controls="conversation-stickers">Стикеры</button>
         <button class="conversation__send" type="submit" aria-label="Отправить">
           <img class="conversation__send-icon" src="${sendIcon}" width="21" height="21" alt="" draggable="false">
         </button>
+        ${filePicker}
       </form>
       <p class="conversation__error" role="alert"></p>
+      <section class="conversation__stickers" id="conversation-stickers" hidden aria-label="Стикеры">
+        <p class="conversation__stickers-status" role="status"></p>
+        <div class="conversation__sticker-packs"></div>
+      </section>
     </div>
   </section>
 `;
@@ -179,6 +180,7 @@ export class ConversationPage {
     this.#list = find(".conversation__list");
     this.#notice = find(".conversation__notice");
     this.#form = find(".conversation__form");
+    bindFilePicker(this.#form);
     this.#input = find(".conversation__input");
     this.#send = find(".conversation__send");
     this.#error = find(".conversation__error");
@@ -517,7 +519,7 @@ export class ConversationPage {
       return;
     }
     const text = this.#input.value.trim();
-    const filesInput = this.#form.querySelector<HTMLInputElement>(".conversation__files")!;
+    const filesInput = this.#form.elements.namedItem("files") as HTMLInputElement;
     const files = Array.from(filesInput.files ?? []);
     if (!text && !files.length) {
       this.#setError(ERRORS.empty);
@@ -545,7 +547,7 @@ export class ConversationPage {
     if (result.ok) {
       this.#setReply();
       this.#input.value = "";
-      this.#form.querySelector<HTMLInputElement>(".conversation__files")!.value = "";
+      clearFiles(this.#form);
       this.#fitInput();
       this.#addMessage(result.message);
       this.#input.focus();
@@ -583,6 +585,7 @@ export class ConversationPage {
   #setFormDisabled(isDisabled: boolean): void {
     this.#input.readOnly = isDisabled;
     this.#send.disabled = isDisabled;
+    this.#form.querySelector("fieldset")!.disabled = isDisabled;
   }
 
   /**

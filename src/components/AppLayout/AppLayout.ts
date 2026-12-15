@@ -1,7 +1,5 @@
 import { api } from "../../modules/api";
 import type { Router } from "@nexly/router";
-import { user } from "../../modules/user";
-import { NETWORK_ERROR } from "../../modules/errors";
 import { friendRequests } from "../../modules/friendRequests";
 import { readSearch, searchPath } from "../../modules/search";
 import { displayName } from "../../modules/profileName";
@@ -18,6 +16,7 @@ import type { SidebarSection } from "../Sidebar/Sidebar";
 function template(): string {
   return `
     <div class="app-layout">
+      <div class="app-layout__snow" aria-hidden="true"></div>
       <div class="app-layout__header"></div>
       <div class="app-layout__body">
         <div class="app-layout__aside"></div>
@@ -38,18 +37,16 @@ function template(): string {
 }
 
 /**
- * Каркас страниц после входа: шапка с выходом, меню разделов и колонка содержимого.
+ * Каркас страниц после входа: шапка, меню разделов и колонка содержимого.
  */
 export class AppLayout {
   #parent: HTMLElement;
   #router: Router;
   #section: SidebarSection | null;
-  #header!: Header;
-  #loggingOut = false;
 
   /**
    * @param parent Контейнер страницы.
-   * @param router Роутер для перехода на /login после выхода.
+   * @param router Роутер для перехода к результатам поиска.
    * @param section Активный раздел меню или null, если страница вне меню (чужой профиль).
    */
   constructor(
@@ -70,17 +67,15 @@ export class AppLayout {
     friendRequests.refresh();
     this.#parent.insertAdjacentHTML("beforeend", template());
     const layout = this.#parent.lastElementChild as HTMLElement;
-    this.#header = new Header(
+    new Header(
       layout.querySelector(".app-layout__header") as HTMLElement,
       {
-        onLogout: () => this.logout(),
         onSearch: (query) => this.#router.navigate(searchPath(
           query,
           window.location.pathname === "/search" ? readSearch().tab : "people",
         )),
       },
-    );
-    this.#header.render();
+    ).render();
     new Sidebar(
       layout.querySelector(".app-layout__aside") as HTMLElement,
       this.#section,
@@ -92,7 +87,7 @@ export class AppLayout {
   async #loadDiscovery(layout: HTMLElement): Promise<void> {
     const cards = layout.querySelectorAll<HTMLElement>(".app-layout__discovery-card");
     const [profiles, communities] = await Promise.all([
-      api.popularProfiles("", 5),
+      api.popularProfiles("", 6),
       api.popularCommunities("", 5),
     ]);
     if (!layout.isConnected) {
@@ -117,26 +112,4 @@ export class AppLayout {
       : null);
   }
 
-  /**
-   * Выходит из аккаунта. 204 и 401 одинаково ведут на /login (во втором случае сессия уже кончилась), при ошибке сети кнопка снова доступна и в шапке видна ошибка.
-   */
-  async logout(): Promise<void> {
-    if (this.#loggingOut) {
-      return;
-    }
-    this.#loggingOut = true;
-    this.#header.setError("");
-    this.#header.setLoggingOut(true);
-    const { status } = await api.logout();
-    this.#loggingOut = false;
-
-    if (status === 204 || status === 401) {
-      user.clear();
-      this.#router.navigate("/login");
-      return;
-    }
-
-    this.#header.setLoggingOut(false);
-    this.#header.setError(NETWORK_ERROR);
-  }
 }

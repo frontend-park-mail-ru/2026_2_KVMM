@@ -14,6 +14,7 @@ import type { PeoplePage } from "../../components/PeopleSection/PeopleSection";
 import { confirmDialog } from "../../components/Dialog/Dialog";
 import { friendRequests } from "../../modules/friendRequests";
 import { loadIncomingUids } from "../../modules/relations";
+import { openChat } from "../../modules/chats";
 
 const MESSAGES = {
   loading: "Загружаем список друзей",
@@ -137,7 +138,10 @@ export class FriendsPage {
     });
     this.#friends = new PeopleSection(main, {
       title: "Ваши друзья",
-      actions: [{ name: "remove", label: "Удалить", kind: "danger" }],
+      actions: [
+        { name: "write", label: "Написать", kind: "primary" },
+        { name: "remove", label: "Удалить", kind: "danger" },
+      ],
       load: async (cursor) => relationshipsPage(await api.friends(cursor)),
       onAction,
     });
@@ -230,7 +234,7 @@ export class FriendsPage {
 
   /**
    * Выполняет действие из строки человека и переносит его в нужную секцию.
-   * @param action Действие: accept, decline, cancel, add или remove.
+   * @param action Действие в строке пользователя.
    * @param person Короткий профиль.
    */
   #act(action: string, person: ShortProfile): void {
@@ -252,8 +256,27 @@ export class FriendsPage {
         () => api.addFriend(person.uid),
         () => this.#sent.prepend(person),
       );
+    } else if (action === "write") {
+      void this.#writeToFriend(person);
     } else if (action === "remove") {
       this.#removeFriend(person);
+    }
+  }
+
+  async #writeToFriend(person: ShortProfile): Promise<void> {
+    this.#friends.setError("");
+    this.#friends.setBusy(person.uid, true);
+    const response = await openChat(person.uid);
+    if (this.#isDestroyed) {
+      return;
+    }
+    this.#friends.setBusy(person.uid, false);
+    if (response.status === 401) {
+      this.#goToLogin();
+    } else if (response.data?.uid) {
+      this.#router.navigate(`/chats/${encodeURIComponent(response.data.uid)}`);
+    } else {
+      this.#friends.setError(serverErrorMessage(response, "Не удалось открыть чат"));
     }
   }
 

@@ -9,6 +9,7 @@ const DEFAULT_RUNTIME = {
   maxTextLength: MAX_LENGTH.post,
   likesEnabled: true,
   settingsEnabled: false,
+  snowEnabled: true,
 };
 let runtime = DEFAULT_RUNTIME;
 let profileUid: string | undefined;
@@ -23,7 +24,8 @@ function setRuntime(next: typeof DEFAULT_RUNTIME): void {
   if (
     runtime.maxTextLength === next.maxTextLength &&
     runtime.likesEnabled === next.likesEnabled &&
-    runtime.settingsEnabled === next.settingsEnabled
+    runtime.settingsEnabled === next.settingsEnabled &&
+    runtime.snowEnabled === next.snowEnabled
   ) {
     return;
   }
@@ -46,6 +48,11 @@ export const postRuntime = {
   /** @returns Доступен ли тестовый раздел настроек текущему пользователю. */
   get settingsEnabled(): boolean {
     return runtime.settingsEnabled;
+  },
+
+  /** @returns Включён ли снег для текущего пользователя. */
+  get snowEnabled(): boolean {
+    return runtime.snowEnabled;
   },
 
   /** Запоминает отказ сервера для текущей сессии до следующего снимка. */
@@ -102,12 +109,14 @@ export const postRuntime = {
       limit >= 1 && limit <= MAX_CONFIGURED_LENGTH;
     const likesEnabled = data?.likes_enabled;
     const settingsEnabled = data?.["frontend.setting"];
+    const snowEnabled = data?.["frontend.snow_enabled"];
     setRuntime({
       maxTextLength: validLimit ? limit : runtime.maxTextLength,
       likesEnabled: typeof likesEnabled === "boolean" ? likesEnabled : runtime.likesEnabled,
       settingsEnabled: typeof settingsEnabled === "boolean"
         ? settingsEnabled
         : runtime.settingsEnabled,
+      snowEnabled: typeof snowEnabled === "boolean" ? snowEnabled : DEFAULT_RUNTIME.snowEnabled,
     });
   },
 

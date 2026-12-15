@@ -164,7 +164,7 @@ export class CommunitiesPage {
   render(): void {
     const main = new AppLayout(this.#parent, this.#router, "communities").render();
     main.insertAdjacentHTML("beforeend", `
-      <a class="button button_outline communities__create" href="/communities/create" data-link>Создать сообщество</a>
+      <a class="button button_secondary communities__create" href="/communities/create" data-link>Создать сообщество</a>
     `);
     const onUnauthorized = () => returnToLogin(this.#router);
     let firstSubscriptions: Promise<ApiResult<CommunitiesResponse>> | undefined;

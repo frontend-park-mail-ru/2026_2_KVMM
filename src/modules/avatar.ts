@@ -21,7 +21,7 @@ export function avatarTemplate(
     ? `<img class="${block}${IMAGE_SUFFIX}" src="${escapeHtml(api.mediaUrl(avatarPath))}" alt="">`
     : "";
   const modifier = avatarPath ? ` ${block}__avatar_image` : "";
-  return `<span class="${block}__avatar${modifier}">${escapeHtml(letter)}${image}</span>`;
+  return `<span class="${block}__avatar winter-avatar${modifier}">${escapeHtml(letter)}${image}</span>`;
 }
 
 /**

@@ -102,8 +102,10 @@ function itemTemplate(
  * @returns Разметка меню.
  */
 function template(active: SidebarSection | null): string {
-  const items = ITEMS.filter(
-    (item) => item.section !== "settings" || postRuntime.settingsEnabled,
+  const items = ITEMS.map((item) =>
+    item.section === "settings" && !postRuntime.settingsEnabled
+      ? { ...item, label: "Аккаунт" }
+      : item,
   );
   return `
     <aside class="sidebar">

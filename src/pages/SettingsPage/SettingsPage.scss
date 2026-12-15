@@ -30,6 +30,14 @@
     color: var(--color-text-secondary);
   }
 
+  &__error {
+    color: var(--color-error);
+
+    &:empty {
+      display: none;
+    }
+  }
+
   &__fields {
     display: grid;
     gap: 8px;
@@ -68,11 +76,35 @@
   &__fields &__privacy-row {
     grid-template-columns: minmax(0, 1fr) minmax(108px, 170px);
     align-items: center;
+    min-height: 44px;
+  }
+
+  &__fields[disabled] select {
+    color: var(--color-text-secondary);
   }
 
   &__actions {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+  }
+}
+
+@media (max-width: 767px) {
+  .settings {
+    &__card {
+      padding: 16px;
+    }
+
+    &__fields &__privacy-row {
+      grid-template-columns: minmax(0, 1fr);
+      padding-block: 8px;
+      border-bottom: 1px solid var(--color-field);
+      font: var(--font-caption);
+    }
+
+    &__privacy-row select {
+      justify-self: start;
+    }
   }
 }

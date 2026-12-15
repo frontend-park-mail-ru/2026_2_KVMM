@@ -12,6 +12,7 @@
   --color-avatar: #00d4ff;
   --color-border: rgba(255, 255, 255, 0.1);
   --color-track: #dcdee2;
+  --color-divider: #e8e8e8;
   --color-overlay: rgba(130, 136, 143, 0.29);
   --gradient-brand: linear-gradient(180deg, #01bfa6 0%, #3d3ad6 100%);
   --radius-card: 16px;
@@ -26,4 +27,23 @@
   --font-body: 400 16px/24px "Inter", Arial, sans-serif;
   --font-body-strong: 600 16px/24px "Inter", Arial, sans-serif;
   --font-caption: 400 14px/20px "Inter", Arial, sans-serif;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-page: #11121c;
+  --color-surface: #1d2030;
+  --color-field: #282d41;
+  --color-text: #f0effb;
+  --color-text-secondary: #b6bed6;
+  --color-primary: #9347c6;
+  --color-success: #24784e;
+  --color-error: #ff939f;
+  --color-link: #d3b9ff;
+  --color-avatar: #2b697f;
+  --color-border: rgb(218 219 255 / 13%);
+  --color-track: #4a506a;
+  --color-divider: #3a4159;
+  --color-overlay: rgb(7 8 18 / 66%);
+  --gradient-brand: linear-gradient(160deg, #6bedda, #c0a3ff);
 }

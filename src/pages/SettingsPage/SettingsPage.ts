@@ -1,5 +1,9 @@
 import type { Router } from "@nexly/router";
 import { AppLayout } from "../../components/AppLayout/AppLayout";
+import { api } from "../../modules/api";
+import { user } from "../../modules/user";
+import { postRuntime } from "../../modules/postRuntime";
+import { NETWORK_ERROR } from "../../modules/errors";
 
 const PRIVACY_FIELDS = [
   "Кто видит посты на моей странице",
@@ -33,7 +37,8 @@ export class SettingsPage {
     const main = layout.render();
     main.innerHTML = `
       <div class="settings">
-        <h1>Настройки</h1>
+        <h1>${postRuntime.settingsEnabled ? "Настройки" : "Аккаунт"}</h1>
+        ${postRuntime.settingsEnabled ? `
         <section class="settings__card">
           <h2>Конфиденциальность</h2>
           <p class="settings__note">Изменение видимости данных пока недоступно.</p>
@@ -58,18 +63,32 @@ export class SettingsPage {
             <button class="button button_primary" type="button">Сохранить</button>
           </fieldset>
         </section>
+        ` : ""}
         <section class="settings__card">
           <h2>Устройства</h2>
-          <p class="settings__note">Список устройств и выход на всех устройствах пока недоступны.</p>
+          ${postRuntime.settingsEnabled ? '<p class="settings__note">Список устройств и выход на всех устройствах пока недоступны.</p>' : ""}
           <div class="settings__actions">
             <button class="button button_outline" type="button" data-action="logout-current">Выйти на этом устройстве</button>
-            <button class="button button_danger" type="button" disabled>Выйти на всех устройствах</button>
+            ${postRuntime.settingsEnabled ? '<button class="button button_danger" type="button" disabled>Выйти на всех устройствах</button>' : ""}
           </div>
+          <p class="settings__error" role="alert"></p>
         </section>
       </div>
     `;
-    main.querySelector('[data-action="logout-current"]')?.addEventListener("click", () => {
-      void layout.logout();
+    const button = main.querySelector<HTMLButtonElement>('[data-action="logout-current"]')!;
+    const error = main.querySelector<HTMLElement>(".settings__error")!;
+    button.addEventListener("click", async () => {
+      error.textContent = "";
+      button.disabled = true;
+      const { status } = await api.logout();
+      if (status === 204 || status === 401) {
+        user.clear();
+        this.#router.navigate("/login");
+        return;
+      }
+
+      button.disabled = false;
+      error.textContent = NETWORK_ERROR;
     });
   }
 }

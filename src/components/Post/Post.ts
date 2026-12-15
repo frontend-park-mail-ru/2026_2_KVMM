@@ -1,3 +1,4 @@
+import { filePicker, bindFilePicker, clearFiles } from "../../modules/filePicker";
 import { attachmentsTemplate, uploadAttachments } from "../../modules/attachments";
 import { api } from "../../modules/api";
 import type { Post as PostData, PostComment, RepostResponse } from "../../modules/api";
@@ -193,7 +194,8 @@ function template(
         <p class="post__like-error" role="alert"></p>
         <p class="post__repost-status" role="status"></p>
       </footer>
-      <section class="post__comments" hidden aria-label="Комментарии">
+      <section class="post__comments" hidden aria-labelledby="post-comments-${escapeHtml(post.uid)}">
+        <h2 class="post__comments-title" id="post-comments-${escapeHtml(post.uid)}">Комментарии</h2>
         <p class="post__comments-status" role="status"></p>
         <div class="post__comments-list"></div>
         <button class="post__more post__comments-more" type="button" hidden>Показать ещё</button>
@@ -201,8 +203,8 @@ function template(
           <label class="post__comments-label">Комментарий
             <textarea name="comment" maxlength="256" placeholder="Напишите комментарий"></textarea>
           </label>
-          <label>Вложения (до 5 файлов по 10 МиБ)<input type="file" name="files" multiple></label>
-          <button type="submit">Отправить</button>
+          ${filePicker}
+          <button class="button button_pill button_filled" type="submit">Отправить</button>
         </form>
       </section>
     </article>
@@ -335,6 +337,7 @@ export class Post {
       if (this.#commentsOpen && !this.#commentsLoaded) {void this.#loadComments();}
     });
     element.querySelector(".post__comments-more")?.addEventListener("click", () => void this.#loadComments(true));
+    bindFilePicker(element);
     element.querySelector<HTMLFormElement>(".post__comments-form")?.addEventListener("submit", (event) => {
       event.preventDefault();
       void this.#submitComment();
@@ -412,17 +415,20 @@ export class Post {
     this.#commentsSending = true;
     const button = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
     button.disabled = true;
+    form.querySelector("fieldset")!.disabled = true;
     let attachments: string[];
     try { attachments = await uploadAttachments(files); }
     catch (error) {
       this.#commentsSending = false;
       button.disabled = false;
+      form.querySelector("fieldset")!.disabled = false;
       this.#element.querySelector<HTMLElement>(".post__comments-status")!.textContent = error instanceof Error ? error.message : "Не удалось загрузить файлы.";
       return;
     }
     const response = await api.createPostComment(this.#post.uid, text, attachments);
     this.#commentsSending = false;
     button.disabled = false;
+    form.querySelector("fieldset")!.disabled = false;
     if (!this.#element?.isConnected) {return;}
     if (response.status === 401) { this.#options.onUnauthorized?.(); return; }
     if (response.status !== 201) {
@@ -430,7 +436,7 @@ export class Post {
       return;
     }
     input.value = "";
-    filesInput.value = "";
+    clearFiles(form);
     this.#post = { ...this.#post, comments_count: this.#post.comments_count + 1 };
     this.#renderComments();
     await this.#loadComments();
