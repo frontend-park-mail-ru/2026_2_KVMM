@@ -1,6 +1,7 @@
 import { escapeHtml as esc } from "@nexly/utils";
 import { api, request } from "../../modules/api";
 import type { Profile, ProfileInterestsResponse } from "../../modules/api";
+import { avatarTemplate } from "../../modules/avatar";
 import { user } from "../../modules/user";
 import { social } from "../../modules/social";
 import { postRuntime } from "../../modules/postRuntime";
@@ -26,21 +27,7 @@ const sections = {
     ["education", "Образование", "all friends self"],
     ["workplace", "Работа", "all friends self"],
     ["interests", "Интересы", "all friends self"],
-    ["friends", "Список друзей", "all friends self"],
-    ["communities", "Сообщества", "all friends self"],
     ["messages", "Кто может писать мне", "all friends nobody"],
-    ["requests", "Кто может присылать заявки", "all friends nobody"],
-  ],
-  notifications: [
-    ["messages", "Сообщения", ""],
-    ["friend_requests", "Заявки в друзья", ""],
-    ["likes", "Реакции", ""],
-    ["comments", "Комментарии", ""],
-    ["reposts", "Репосты", ""],
-    ["community", "События сообществ", ""],
-    ["matching", "Новые знакомства", ""],
-    ["reminders", "Совместные задания", ""],
-    ["final", "Финальное испытание", ""],
   ],
   matching: [
     ["enabled", "Участвовать в знакомствах", ""],
@@ -50,8 +37,6 @@ const sections = {
     ["pace", "Темп общения", "daily slow often"],
     ["auto_rematch", "Повторить после неудачного подбора", ""],
     ["games_enabled", "Задания и игры", ""],
-    ["paused", "Поставить на паузу", ""],
-    ["skip_next", "Пропустить ближайший подбор", ""],
     ["use_interests", "Использовать интересы при подборе", ""],
   ],
 };
@@ -69,7 +54,7 @@ function form(group: Group, title: string, note = ""): string {
   const values = social.settings![group];
   const rows = sections[group].map(([key, label, choices]) => {
     if (key === "seasonal_effects" && !postRuntime.snowAvailable) {return "";}
-    const value = values[key];
+    const value = key === "enabled" && values.paused ? false : values[key];
     const zones = choices === "tz" ? ["UTC", ...Intl.supportedValuesOf("timeZone")] : [];
     const items = choices === "tz" ? zones : choices.split(" ");
     const control = choices ? `<select name="${key}">${items.map((v) =>
@@ -81,7 +66,11 @@ function form(group: Group, title: string, note = ""): string {
     <summary>${title}</summary>${note ? `<p class="settings__note">${note}</p>` : ""}
     <div class="settings__fields">${rows}</div>
     ${group === "privacy" ? `<div class="settings__actions"><button class="button button_outline" data-view="public">Как видят другие</button>
-    <button class="button button_outline" data-view="friend">Как видят друзья</button></div><div data-preview></div>` : ""}
+    <button class="button button_outline" data-view="friend">Как видят друзья</button></div><div data-preview></div>
+      <h3>Заблокированные пользователи</h3>
+      ${social.settings!.blocks.map(b => `<div class="week__pair">
+        ${avatarTemplate("week",b.nickname,b.avatar_url ?? "")}<span>@${esc(b.nickname)}</span>
+        <button type="button" class="button button_outline" data-unblock="${esc(b.uid)}">Разблокировать</button></div>`).join("") || "<p>У вас нет заблокированных пользователей</p>"}` : ""}
     ${group === "matching" ? '<a href="/friends" data-link class="button button_primary">К знакомствам</a>' : ""}
   </details>`;
 }
@@ -139,8 +128,7 @@ export function preferences(root: HTMLElement): () => void {
   let notice = "";
   const render = (): void => {
     const s = social.settings;
-    const flags = [postRuntime.settingsEnabled, postRuntime.snowAvailable, social.enabled,
-      postRuntime.flag("profile_privacy_settings_enabled"), postRuntime.flag("profile_interests_enabled")];
+    const flags = [postRuntime.settingsEnabled, postRuntime.snowAvailable];
     const next = JSON.stringify([s, flags, notice]);
     if (next === signature) {return;}
     signature = next;
@@ -153,11 +141,9 @@ export function preferences(root: HTMLElement): () => void {
     if (!s) {root.insertAdjacentHTML("beforeend", '<button class="button button_outline" data-retry>Загрузить настройки</button>');return;}
     root.insertAdjacentHTML("beforeend", `
       ${form("general", "Основные")}
-      ${flags[3] ? form("privacy", "Приватность", "Почту и телефон видите только вы. Разрешение на чат знакомства действует отдельно.") : ""}
-      ${form("notifications", "Уведомления", "Настройки для Nexly. Для событий без оповещений выбор сохраняется на будущее.")}
+      ${show ? form("privacy", "Приватность", "Почту и телефон видите только вы. Разрешение на чат знакомства действует отдельно.") : ""}
       ${social.enabled ? form("matching", "Знакомство недели", "Для новых друзей по интересам. От 18 лет. Отключение подбора не прерывает текущую неделю.") : ""}
-      ${flags[4] ? '<details data-section="interests" class="settings__card preferences"><summary>Мои интересы</summary><div data-interests></div></details>' : ""}
-      ${s.blocks.length ? `<section class="settings__card"><h2>Заблокированы</h2>${s.blocks.map((b) => `<button data-unblock="${esc(b.uid)}">Разблокировать @${esc(b.nickname)}</button>`).join("")}</section>` : ""}
+      ${show ? '<details data-section="interests" class="settings__card preferences"><summary>Мои интересы</summary><div data-interests></div></details>' : ""}
 `);
     root.querySelectorAll<HTMLDetailsElement>("details").forEach((d) => {d.open = open.has(d.dataset.section!);});
     const tags = root.querySelector<HTMLElement>("[data-interests]");
@@ -169,7 +155,7 @@ export function preferences(root: HTMLElement): () => void {
     const group = input.closest("details")!.dataset.section!;
     const value = input.type === "checkbox" ? input.checked : input.value;
     root.inert = true;
-    const error = await social.save(group, {[input.name]: value});
+    const error = await social.save(group, input.name === "enabled" ? {enabled: value, paused: false, skip_next: false} : {[input.name]: value});
     root.inert = false;
     notice = error || "Сохранено";
     signature = "";
@@ -181,7 +167,7 @@ export function preferences(root: HTMLElement): () => void {
     const btn = (e.target as HTMLElement).closest("button");
     if (!btn) {return;}
     if (btn.dataset.view) {void preview(root.querySelector("[data-preview]")!, btn.dataset.view);}
-    if (btn.dataset.unblock) {void social.act("unblock", {id: btn.dataset.unblock});}
+    if (btn.dataset.unblock) {void social.act("unblock", {id: btn.dataset.unblock}).then(error=>{if(error){window.alert(error);}});}
     if (btn.hasAttribute("data-retry")) {void social.load();}
   };
   return social.subscribe(render);

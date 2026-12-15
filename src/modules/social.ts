@@ -11,7 +11,7 @@ export interface Settings {
   matching: Fields;
   notifications: Fields;
   catalog?: string[];
-  blocks: {uid: string; nickname: string}[];
+  blocks: {uid: string; avatar_url?: string; nickname: string}[];
 }
 export interface Game {
   stage: "start" | "self" | "guess" | "wait_self" | "wait_results" | "results";
@@ -33,7 +33,6 @@ export interface Match {
   accepted: boolean;
   voted: boolean;
   friends: boolean;
-  reported: boolean;
   blocked: boolean;
   expires: string;
   final_until: string;
@@ -45,8 +44,7 @@ export interface Match {
   tasks: number;
   days: number[];
   peer: {uid: string; nickname: string; avatar_url: string; common: string[]};
-  task?: string;
-  task_done: boolean;
+  daily?: {stage: string; question: {prompt:string;format:string;choices:string[]}; mine?:string;peer?:string;xp?:number};
   game?: Game;
 }
 interface Weekly {
@@ -86,7 +84,7 @@ function apply(): void {
 
 async function load(): Promise<void> {
   const id = user.profile?.uid;
-  if (!id) {return;}
+  if (!id || !postRuntime.settingsEnabled) {return;}
   const token = ++revision;
   const {status, data} = await request<Settings>("GET", "/profile/settings", {cache: "no-store"});
   if (token === revision && id === user.profile?.uid && status === 200 && data) {
@@ -99,7 +97,7 @@ export const social = {
   get settings() {return settings;},
   get match() {return weekly?.match;},
   get history() {return weekly?.history ?? [];},
-  get enabled() {return postRuntime.flag("weekly_match_enabled");},
+  get enabled() {return postRuntime.settingsEnabled;},
   get ready() {return weekly !== undefined;},
   load,
   reset(): void {
@@ -139,9 +137,9 @@ export const social = {
       if (m.status === "pending" && !m.accepted && prefs.matching) {
         announce(key, "Знакомство недели · Новое предложение", "/friends");
       } else if (m.status === "final" && prefs.final && m.game?.stage === "start") {
-        announce(key, "Открыт финал «Мы на одной волне?»", "/friends");
-      } else if (m.status === "active" && prefs.reminders && m.task && !m.task_done) {
-        announce(key, "Новая идея для вашего разговора", "/friends");
+        announce(key,"Открыт финал «Угадай меня»","/chats/"+m.chat);
+      } else if (m.status === "active" && location.pathname!=="/chats/"+m.chat && prefs.reminders && m.daily?.stage==="self") {
+        announce(key,"Вопрос дня","/chats/"+m.chat);
       }
     });
     chatSocket.onEvent((e) => {
@@ -152,7 +150,12 @@ export const social = {
         announce(e.message.uid, "Новое сообщение", href);
       }
     });
+    let active = postRuntime.settingsEnabled;
     postRuntime.onChange(() => {
+      if (active !== postRuntime.settingsEnabled) {
+        active = postRuntime.settingsEnabled;
+        if (active) {void load();} else {revision++; settings = undefined; apply();}
+      }
       emit();
       void social.refresh();
     });

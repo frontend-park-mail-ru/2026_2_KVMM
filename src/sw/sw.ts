@@ -125,6 +125,9 @@ sw.addEventListener("fetch", (event) => {
     url.pathname === "/onlineconf" ||
     url.pathname.startsWith("/onlineconf/") ||
     url.pathname.startsWith("/api/onlineconf/admin/") ||
+    url.pathname.startsWith("/api/chats/") ||
+    url.pathname.startsWith("/api/relationships/") ||
+    url.pathname.startsWith("/api/attachments/") ||
     url.pathname.startsWith("/api/profile/settings") ||
     url.pathname === "/api/profile/weekly" ||
     url.pathname.startsWith("/api/profiles/") ||

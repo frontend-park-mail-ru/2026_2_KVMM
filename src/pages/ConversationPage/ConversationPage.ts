@@ -1,3 +1,4 @@
+import { actions } from "../../modules/safety";
 import { mountWeekly } from "../../components/Weekly";
 import { filePicker, bindFilePicker, clearFiles } from "../../modules/filePicker";
 import { attachmentsTemplate, uploadAttachments } from "../../modules/attachments";
@@ -9,7 +10,7 @@ import { user } from "../../modules/user";
 import { chatSocket } from "../../modules/chatSocket";
 import type { ChatEvent, SendResult } from "../../modules/chatSocket";
 import {
-  chatActivity,
+  bookmark, isSaved, chatActivity,
   chatPartner,
   loadAllChats,
   partnerView,
@@ -44,9 +45,11 @@ const STICK_TO_BOTTOM = 120;
  * @param message Сообщение.
  * @param myUid UUID текущего пользователя.
  * @param parent Сообщение, на которое ответили.
+ * @param saved Открыто ли Избранное.
  * @returns Разметка сообщения.
  */
-function messageTemplate(message: ChatMessage, myUid: string, parent?: ChatMessage): string {
+function messageTemplate(message: ChatMessage, myUid: string, parent?: ChatMessage, saved = false): string {
+  const post = message.saved_post;
   const mine = message.author_uid === myUid ? " conversation__message_mine" : "";
   const hasContent = Boolean(message.sticker || message.attachments?.length);
   const text = message.message_text === null
@@ -54,13 +57,15 @@ function messageTemplate(message: ChatMessage, myUid: string, parent?: ChatMessa
     : `<p class="conversation__text">${escapeHtml(message.message_text)}</p>`;
   return `
     <li class="conversation__message${mine}" data-uid="${escapeHtml(message.uid)}">
-      ${message.reply_from ? `
+      ${message.reply_from || message.repost_from ? `
         <blockquote class="conversation__quote">${escapeHtml(parent?.sticker ? "Стикер" : parent?.attachments?.length ? "Вложение" : parent?.message_text ?? "Исходное сообщение недоступно")}</blockquote>
       ` : ""}
       ${text}
       ${attachmentsTemplate(message.attachments)}
       ${message.sticker ? `<img class="conversation__sticker" src="${escapeHtml(message.sticker.image_url)}" alt="${escapeHtml(message.sticker.description || "Стикер")}" loading="lazy">` : ""}
+      ${post ? `<blockquote class="conversation__quote"><a data-link href="${post.community?"/communities/"+encodeURIComponent(post.community):"/profile/"+encodeURIComponent(post.profile ?? "")}">К автору публикации</a><p class="conversation__text">${escapeHtml(post.text)}</p>${attachmentsTemplate(post.files)}</blockquote>` : ""}
       <div class="conversation__message-meta">
+        ${actions(message.author_uid,saved?"note":"message",message.uid,saved && !post && !message.repost_from ? message.message_text??"" : "")}
         ${message.message_text !== null || hasContent ? '<button class="conversation__reply" type="button" data-action="reply">Ответить</button>' : ""}
         <time class="conversation__date" datetime="${escapeHtml(message.created_at)}">${formatDate(message.created_at)}</time>
       </div>
@@ -83,7 +88,7 @@ function railTemplate(chat: Chat, myUid: string, currentUid: string): string {
   return `
     <li class="conversation__rail-item">
       <a class="conversation__chat${modifier}" href="/chats/${encodeURIComponent(chat.uid)}" data-link draggable="false" title="${escapeHtml(name)}" aria-label="${escapeHtml(name)}"${current}>
-        ${avatarTemplate("conversation", name, avatarPath)}
+        ${isSaved(chat) ? bookmark : avatarTemplate("conversation", name, avatarPath)}
       </a>
     </li>
   `;
@@ -130,6 +135,9 @@ export class ConversationPage {
   #stopWeekly?: () => void;
   #router: Router;
   #chatUid: string;
+  #saved = false;
+  #restricted = "";
+  #accessTimer = 0;
   #root!: HTMLElement;
   #rail!: HTMLElement;
   #header!: HTMLElement;
@@ -260,6 +268,7 @@ export class ConversationPage {
     } else {
       void this.#loadChats();
     }
+    this.#accessTimer=window.setInterval(()=>{if(!document.hidden && !this.#saved){void this.#checkAccess();}},15000);
     this.#loadOlder();
   }
 
@@ -267,6 +276,7 @@ export class ConversationPage {
    * Отписывается от сокета и игнорирует ответы после ухода со страницы.
    */
   destroy(): void {
+    window.clearInterval(this.#accessTimer);
     this.#stopWeekly?.();
     this.#isDestroyed = true;
     this.#unsubscribe?.();
@@ -318,11 +328,36 @@ export class ConversationPage {
   /**
    * Показывает в шапке собеседника со ссылкой на его страницу. В чате с собой ссылка ведёт в свой профиль.
    */
+  async #checkAccess(): Promise<void> {
+    const chat=this.#chats.find(c=>c.uid===this.#chatUid);
+    const person=chat?.participants?.[0];
+    if(!person || this.#saved){return;}
+    const res=await api.profileByUid(person.uid);
+    if(this.#isDestroyed || res.status!==200 || !res.data){return;}
+    const state=res.data;
+    if(Boolean(state.interaction_disabled)!==Boolean(person.interaction_disabled)||Boolean(state.blocked_by_me)!==Boolean(person.blocked_by_me)){
+      Object.assign(person,{profile_name:state.profile_name,surname:state.surname,patronymic:state.patronymic});
+      person.interaction_disabled=state.interaction_disabled;
+      person.blocked_by_me=state.blocked_by_me;
+      this.#renderRail();
+      this.#renderHeader();
+    }
+  }
+
   #renderHeader(): void {
     const chat = this.#chats.find((item) => item.uid === this.#chatUid);
     if (!chat) {
       return;
     }
+    this.#saved=isSaved(chat);
+    const person=chat.participants?.[0];
+    this.#restricted=person?.blocked_by_me?"Вы заблокировали этого пользователя":person?.interaction_disabled?"Отправка сообщений недоступна":"";
+    this.#form.inert=Boolean(this.#restricted);
+    if(this.#restricted || this.#error.textContent?.includes("недоступна") || this.#error.textContent?.includes("заблокировали")){
+      this.#setFormDisabled(Boolean(this.#restricted));
+      this.#setError(this.#restricted);
+    }
+    if(this.#messages.size){this.#renderMessages();}
     const partner = chatPartner(chat, this.#myUid);
     const { name, avatarPath } = partnerView(partner);
     const href =
@@ -336,10 +371,10 @@ export class ConversationPage {
         </svg>
       </a>
       <a class="conversation__person" href="${href}" data-link draggable="false">
-        ${avatarTemplate("conversation", name, avatarPath)}
+        ${this.#saved ? bookmark : avatarTemplate("conversation", name, avatarPath)}
         <span class="conversation__name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
       </a>
-      <span class="conversation__presence" title="Статус собеседника пока недоступен">Статус недоступен</span>
+      ${actions(partner?.uid)}
     `;
     this.#header.classList.remove("conversation__header_hidden");
   }
@@ -407,8 +442,8 @@ export class ConversationPage {
     const messages = [...this.#messages.values()];
     this.#list.innerHTML = messages
       .map((message) => {
-        const uid = message.reply_from;
-        return messageTemplate(message, this.#myUid, uid ? this.#messages.get(uid) ?? this.#parents.get(uid) : undefined);
+        const uid = message.reply_from ?? message.repost_from;
+        return messageTemplate(message, this.#myUid, uid ? this.#messages.get(uid) ?? this.#parents.get(uid) : undefined,this.#saved);
       })
       .join("");
     this.#showNotice(messages.length ? "" : MESSAGES.empty);
@@ -578,7 +613,7 @@ export class ConversationPage {
    * @param message Текст ошибки или пустая строка.
    */
   #setError(message: string): void {
-    this.#error.textContent = message;
+    this.#error.textContent = this.#restricted || message;
     this.#form.classList.toggle("conversation__form_error", Boolean(message));
   }
 
@@ -587,6 +622,7 @@ export class ConversationPage {
    * @param isDisabled Заблокировать ли.
    */
   #setFormDisabled(isDisabled: boolean): void {
+    isDisabled ||= Boolean(this.#restricted);
     this.#input.readOnly = isDisabled;
     this.#send.disabled = isDisabled;
     this.#form.querySelector("fieldset")!.disabled = isDisabled;

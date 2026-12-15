@@ -10,7 +10,6 @@ const DEFAULT_RUNTIME = {
   likesEnabled: true,
   settingsEnabled: false,
   snowEnabled: false,
-  flags: "",
 };
 let personalSnow = true;
 let runtime = DEFAULT_RUNTIME;
@@ -27,7 +26,7 @@ function setRuntime(next: typeof DEFAULT_RUNTIME): void {
     runtime.maxTextLength === next.maxTextLength &&
     runtime.likesEnabled === next.likesEnabled &&
     runtime.settingsEnabled === next.settingsEnabled &&
-    runtime.snowEnabled === next.snowEnabled && runtime.flags === next.flags
+    runtime.snowEnabled === next.snowEnabled
   ) {
     return;
   }
@@ -59,10 +58,6 @@ export const postRuntime = {
 
   get snowAvailable(): boolean {
     return runtime.snowEnabled;
-  },
-
-  flag(name: string): boolean {
-    return runtime.flags.split(",").includes(name);
   },
 
   setPersonalSnow(enabled: boolean): void {
@@ -125,16 +120,12 @@ export const postRuntime = {
     const validLimit = typeof limit === "number" && Number.isInteger(limit) &&
       limit >= 1 && limit <= MAX_CONFIGURED_LENGTH;
     const likesEnabled = data?.likes_enabled;
-    const settingsEnabled = data?.["frontend.setting"];
+    const settingsEnabled = data?.["frontend.settings"];
     const snowEnabled = data?.["frontend.snow_enabled"];
     setRuntime({
       maxTextLength: validLimit ? limit : runtime.maxTextLength,
       likesEnabled: typeof likesEnabled === "boolean" ? likesEnabled : runtime.likesEnabled,
-      settingsEnabled: typeof settingsEnabled === "boolean"
-        ? settingsEnabled
-        : runtime.settingsEnabled,
-      flags: Object.keys(data ?? {}).filter((key) => key.startsWith("frontend.") && data?.[key] === true)
-        .map((key) => key.slice(9)).sort().join(","),
+      settingsEnabled: settingsEnabled === true,
       snowEnabled: typeof snowEnabled === "boolean" ? snowEnabled : DEFAULT_RUNTIME.snowEnabled,
     });
   },

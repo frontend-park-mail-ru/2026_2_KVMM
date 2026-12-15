@@ -105,7 +105,7 @@ function itemTemplate(
 function template(active: SidebarSection | null): string {
   const items = ITEMS.map((item) =>
     item.section === "settings" && !postRuntime.settingsEnabled
-      ? { ...item, label: "Аккаунт" }
+      ? { ...item, label: "Аккаунт", href: "/account" }
       : item,
   );
   return `

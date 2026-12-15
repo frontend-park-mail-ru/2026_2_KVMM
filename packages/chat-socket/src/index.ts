@@ -4,6 +4,7 @@
 export interface ChatSticker { uid: string; image_url: string; description?: string }
 
 export interface ChatMessage {
+  saved_post?: {uid:string; text:string;profile?:string;community?:string;files:{uid:string;name:string;size:number;url:string}[]};
   sticker?: ChatSticker;
   uid: string;
   chat_uid?: string;

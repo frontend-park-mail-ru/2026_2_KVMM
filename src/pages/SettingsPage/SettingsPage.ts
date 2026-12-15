@@ -43,7 +43,16 @@ export class SettingsPage {
         </section>
       </div>
     `;
-    this.#stop = preferences(main.querySelector("[data-preferences]")!);
+    const stop = preferences(main.querySelector("[data-preferences]")!);
+    const sync = (): void => {
+      const path = postRuntime.settingsEnabled ? "/settings" : "/account";
+      if (main.isConnected && location.pathname !== path) {this.#router.navigate(path);}
+    };
+    const off = postRuntime.onChange(sync);
+    this.#stop = () => {stop();off();};
+    if (!postRuntime.settingsEnabled && location.pathname === "/settings") {
+      void postRuntime.refresh().then(sync);
+    } else {queueMicrotask(sync); }
     const button = main.querySelector<HTMLButtonElement>('[data-action="logout-current"]')!;
     const error = main.querySelector<HTMLElement>(".settings__error")!;
     button.addEventListener("click", async () => {

@@ -56,6 +56,7 @@ const routes: Record<string, Route> = {
   "/signup/code": emailCodeRoute(SIGNUP_STEPS[0], false),
   "/feed": { page: FeedPage, auth: true },
   "/search": { page: SearchPage, auth: true },
+  "/account": { page: SettingsPage, auth: true },
   "/settings": { page: SettingsPage, auth: true },
   "/communities": { page: CommunitiesPage, auth: true },
   "/communities/create": { page: CommunityFormPage, auth: true },

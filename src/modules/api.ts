@@ -10,6 +10,8 @@ const API_URL = "/api";
  * Профиль пользователя в ответах бэкенда.
  */
 export interface Profile {
+  interaction_disabled?: boolean;
+  blocked_by_me?: boolean;
   uid: string;
   nickname: string;
   email?: string;
@@ -198,6 +200,7 @@ export interface CommunityAdminsResponse extends CursorPage {
  * Краткие данные собеседника и его текущая аватарка.
  */
 export interface ChatParticipant {
+ interaction_disabled?: boolean; blocked_by_me?: boolean;
   uid: string;
   nickname: string;
   profile_name?: string;
@@ -624,7 +627,7 @@ export const api = {
       max_text_length: number;
       likes_enabled: boolean;
       [key: string]: unknown;
-      "frontend.setting"?: boolean;
+      "frontend.settings"?: boolean;
       "frontend.snow_enabled"?: boolean;
     }>(
       "GET", "/posts/runtime", { cache: "no-store", signal },

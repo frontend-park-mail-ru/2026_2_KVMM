@@ -6,7 +6,7 @@ import { user } from "../../modules/user";
 import { chatSocket } from "../../modules/chatSocket";
 import type { ChatEvent } from "../../modules/chatSocket";
 import {
-  chatActivity,
+  bookmark, isSaved, chatActivity,
   chatPartner,
   loadAllChats,
   openChat,
@@ -54,7 +54,7 @@ function rowTemplate(chat: Chat, myUid: string): string {
     <li class="chat-list__item" data-uid="${escapeHtml(chat.uid)}">
       <a class="chat-list__link" href="/chats/${encodeURIComponent(chat.uid)}" data-link draggable="false">
         <span class="chat-list__person">
-          ${avatarTemplate("chat-list", name, avatarPath)}
+          ${isSaved(chat) ? bookmark : avatarTemplate("chat-list", name, avatarPath)}
           <span class="chat-list__name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
         </span>
         <span class="chat-list__preview">${escapeHtml(previewText(chat))}</span>

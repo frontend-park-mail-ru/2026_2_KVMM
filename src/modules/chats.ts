@@ -58,6 +58,7 @@ export function partnerView(person: ShortProfile | null): {
   if (!person) {
     return { name: "Пользователь", avatarPath: "" };
   }
+  if (person.uid === user.profile?.uid) {return {name:"Избранное",avatarPath:""};}
   const known = people.get(person.uid);
   return {
     name: displayName(person),
@@ -71,6 +72,7 @@ export function partnerView(person: ShortProfile | null): {
  * @returns Момент в миллисекундах.
  */
 export function chatActivity(chat: Chat): number {
+  if (isSaved(chat)) {return Number.MAX_SAFE_INTEGER;}
   return new Date(chat.last_message?.created_at ?? chat.created_at).getTime();
 }
 
@@ -98,6 +100,10 @@ export async function loadAllChats(): Promise<ApiResult<Chat[]>> {
       break;
     }
     cursor = next.cursor;
+  }
+  if (owner && owner === user.profile?.uid && ![...chats.values()].some(isSaved)) {
+    const saved = await openChat(owner);
+    if (saved.data?.uid) {chats.set(saved.data.uid,saved.data);}
   }
   const list = [...chats.values()].sort(
     (a, b) => chatActivity(b) - chatActivity(a),
@@ -133,3 +139,7 @@ export async function openChat(profileUid: string): Promise<ApiResult<Chat>> {
   }
   return response;
 }
+
+export const isSaved = (chat: Chat): boolean =>
+  Boolean(user.profile && chat.participants?.length === 1 && chat.participants[0].uid === user.profile.uid);
+export const bookmark = '<svg class="saved-icon" width="44" height="44" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4z" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg>';

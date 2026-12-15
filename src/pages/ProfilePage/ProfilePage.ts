@@ -39,7 +39,7 @@ const PHONE_TAKEN = "Этот номер уже используется";
 const EMAIL_TAKEN = "Этот email уже занят";
 
 const EDIT_BUTTON =
-  `<button class="profile-card__edit" type="button" data-action="edit-profile" aria-label="Изменить данные профиля" title="Изменить данные профиля"><img src="${editIcon}" alt=""></button>`;
+  `<button class="profile-card__edit" type="button" data-action="edit-profile" aria-label="Изменить данные профиля" title="Изменить данные профиля"><i class="profile-symbol" style="--symbol:url(${editIcon})" aria-hidden="true"></i></button>`;
 
 /**
  * Данные карточки своего профиля с кнопкой «Редактировать профиль».

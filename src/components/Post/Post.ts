@@ -1,3 +1,4 @@
+import { actions } from "../../modules/safety";
 import { filePicker, bindFilePicker, clearFiles } from "../../modules/filePicker";
 import { attachmentsTemplate, uploadAttachments } from "../../modules/attachments";
 import { api } from "../../modules/api";
@@ -169,7 +170,7 @@ function template(
   return `
     <article class="post">
       <header class="post__header">
-        ${authorTemplate(post)}
+        ${authorTemplate(post)}${actions(post.author_profile_uid,"post",post.uid)}
         ${canEdit ? `<button class="post__edit" type="button" aria-label="Редактировать пост"><img class="post__edit-icon" draggable="false" src="${editIcon}" width="20" height="48" alt=""></button>` : ""}
       </header>
       ${bodyTemplate(post)}
@@ -364,7 +365,7 @@ export class Post {
       const name = [author.surname, author.profile_name].filter(Boolean).join(" ") || author.nickname;
       const link = author.uid ? `/profile/${encodeURIComponent(author.uid)}` : "";
       const authorText = escapeHtml(name);
-      return `<article class="post__comment"><p class="post__comment-author">${link ? `<a href="${link}" data-link>${authorText}</a>` : authorText}</p><p class="post__comment-text">${escapeHtml(comment.text)}</p>${attachmentsTemplate(comment.attachments)}<time class="post__date" datetime="${escapeHtml(comment.created_at)}">${formatDate(comment.created_at)}</time></article>`;
+      return `<article class="post__comment"><p class="post__comment-author">${link ? `<a href="${link}" data-link>${authorText}</a>` : authorText}${actions(author.uid)}</p><p class="post__comment-text">${escapeHtml(comment.text)}</p>${attachmentsTemplate(comment.attachments)}<time class="post__date" datetime="${escapeHtml(comment.created_at)}">${formatDate(comment.created_at)}</time></article>`;
     }).join("");
     section.querySelector<HTMLButtonElement>(".post__comments-more")!.hidden = !this.#commentsCursor;
     this.#element!.querySelector<HTMLElement>(".post__comments-count")!.textContent = String(this.#post.comments_count);

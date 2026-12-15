@@ -1,3 +1,4 @@
+import { actions as personMenu } from "../../modules/safety";
 import type { ApiResult, ShortProfile } from "../../modules/api";
 import { escapeHtml } from "@nexly/utils";
 import { displayName } from "../../modules/profileName";
@@ -72,7 +73,7 @@ function itemTemplate(person: ShortProfile, actions: PersonAction[]): string {
         ${avatarTemplate("people", name, person.avatar_url ?? person.avatar_urls ?? "")}
         <span class="people__name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
       </a>
-      <span class="people__actions">${buttons}</span>
+      <span class="people__actions">${personMenu(person.uid)}${buttons}</span>
     </li>
   `;
 }
