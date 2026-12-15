@@ -71,7 +71,7 @@ export class UserPage {
   #name: string | null = null;
   #avatarPath: string | null = null;
   #interests: ProfileInterest[] = [];
-  #details: Partial<Pick<Profile, "bio" | "age" | "birthday" | "city" | "education" | "workplace" | "nickname" | "email" | "phone_number">> = {};
+  #details: Partial<Pick<Profile, "bio" | "birthday" | "city" | "education" | "workplace" | "nickname" | "email" | "phone_number">> = {};
   #limited=false;
   #relation: RelationStatus | null = null;
   #error = "";
@@ -235,7 +235,6 @@ export class UserPage {
     this.#details = {
       bio: profile?.bio,
       birthday: profile?.birthday,
-      age: profile?.age,
       city: profile?.city,
       education: profile?.education,
       workplace: profile?.workplace,

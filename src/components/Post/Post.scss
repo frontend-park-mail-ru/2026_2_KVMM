@@ -11,6 +11,19 @@
     display: flex;
     align-items: center;
     gap: 12px;
+
+    .more-social {
+      margin-left: auto;
+      align-self: center;
+    }
+
+    .post__edit + .more-social {
+      margin-left: 0;
+    }
+  }
+
+  &:has(> .post__header .more-social) .attachment-preview + .attachment-link:not(.post__comments *) {
+    display: none;
   }
 
   &__edit {

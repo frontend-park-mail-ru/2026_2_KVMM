@@ -441,6 +441,22 @@ function searchQuery(query: string, cursor: string, limit?: number): URLSearchPa
   return params;
 }
 
+// Боковая колонка и открытый раздел могут одновременно запросить одну страницу.
+function popularPage<T>(path: string) {
+  const pending = new Map<string, Promise<ApiResult<T>>>();
+  user.onChange(() => pending.clear());
+  return (cursor: string, limit: number): Promise<ApiResult<T>> => {
+    const url = `${path}?${postPageQuery(cursor, limit)}`;
+    const existing = pending.get(url);
+    if (existing) {return existing;}
+    const page = request<T>("GET", url).finally(() => {
+      if (pending.get(url) === page) {pending.delete(url);}
+    });
+    pending.set(url, page);
+    return page;
+  };
+}
+
 /**
  * Запросы к API бэкенда. Каждый возвращает { status, data }, status 0 — сервер недоступен. Изменяющие запросы сами добавляют CSRF-токен текущей сессии.
  */
@@ -454,7 +470,7 @@ export const api = {
     body.append("file", file);
     return request<Attachment>("POST", "/attachments", { body });
   },
-  me: () => request<Session>("GET", "/auth/me"),
+  me: () => request<Session>("GET", "/auth/me", { cache: "no-store" }),
   login: (login: string, password: string) =>
     request<Session>("POST", "/auth/login", { body: { login, password } }),
   register: (fields: RegisterFields) =>
@@ -468,12 +484,8 @@ export const api = {
     request<SearchCommunitiesResponse>("GET", `/communities/search?${searchQuery(query, cursor, limit)}`, { cache: "no-store", signal }),
   communities: (cursor: string, limit: number) =>
     request<CommunitiesResponse>("GET", `/communities?${postPageQuery(cursor, limit)}`),
-  popularCommunities: (cursor: string, limit: number) =>
-    request<CommunitiesResponse>("GET", `/communities/popular?${postPageQuery(cursor, limit)}`),
-  popularProfiles: (cursor: string, limit: number) =>
-    request<{ profiles: ShortProfile[] } & CursorPage>(
-      "GET", `/profiles/popular?${postPageQuery(cursor, limit)}`,
-    ),
+  popularCommunities: popularPage<CommunitiesResponse>("/communities/popular"),
+  popularProfiles: popularPage<{profiles: ShortProfile[]} & CursorPage>("/profiles/popular"),
   communitySubscriptions: (cursor: string, limit: number) =>
     request<CommunitiesResponse>("GET", `/communities/subscriptions?${postPageQuery(cursor, limit)}`, { cache: "no-store" }),
   profileCommunitySubscriptions: (profileUid: string, cursor: string, limit: number) =>

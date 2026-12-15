@@ -562,6 +562,15 @@
     place-items: center;
     width: 28px;
     height: 28px;
+    color: var(--color-text);
+
+    &::before {
+      content: "";
+      width: 21px;
+      height: 21px;
+      background: currentColor;
+      mask: url("./components/ProfileEditor/icons/interest-plus.svg") center / contain no-repeat;
+    }
   }
 
   &__topic-input {

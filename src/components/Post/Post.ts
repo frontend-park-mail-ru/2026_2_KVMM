@@ -170,8 +170,9 @@ function template(
   return `
     <article class="post">
       <header class="post__header">
-        ${authorTemplate(post)}${actions(post.author_profile_uid,"post",post.uid)}
+        ${authorTemplate(post)}
         ${canEdit ? `<button class="post__edit" type="button" aria-label="Редактировать пост"><img class="post__edit-icon" draggable="false" src="${editIcon}" width="20" height="48" alt=""></button>` : ""}
+        ${actions(post.author_profile_uid, "post", post.uid)}
       </header>
       ${bodyTemplate(post)}
       ${post.repost_from ? `
@@ -229,6 +230,7 @@ export class Post {
   #commentsReloadPending = false;
   #commentsSending = false;
   #commentsCursor = "";
+  #commentsSeenCursors = new Set<string>();
 
   /**
    * @param parent Список постов.
@@ -323,6 +325,10 @@ export class Post {
    */
   #bind(element: HTMLElement): void {
     this.#element = element;
+    const author = this.#post.author_profile_uid;
+    if ((!author || author === user.profile?.uid) && !element.querySelector(".attachment-link[download]")) {
+      element.querySelector(".post__header .more-social")?.remove();
+    }
     element
       .querySelector(".post__edit")
       ?.addEventListener("click", () => this.#options.onEdit?.(this.#post));
@@ -372,6 +378,7 @@ export class Post {
   }
 
   async #loadComments(more = false): Promise<void> {
+    if (more && !this.#commentsCursor) {return;}
     if (this.#commentsLoading) {
       if (!more) {
         this.#commentsReloadPending = true;
@@ -381,7 +388,8 @@ export class Post {
     this.#commentsLoading = true;
     const status = this.#element?.querySelector<HTMLElement>(".post__comments-status");
     if (status) {status.textContent = "Загрузка комментариев…";}
-    const response = await api.postComments(this.#post.uid, more ? this.#commentsCursor : "");
+    const cursor = more ? this.#commentsCursor : "";
+    const response = await api.postComments(this.#post.uid, cursor);
     this.#commentsLoading = false;
     if (this.#commentsReloadPending) {
       this.#commentsReloadPending = false;
@@ -394,8 +402,13 @@ export class Post {
       currentStatus.textContent = serverErrorMessage(response, "Не удалось загрузить комментарии.");
       return;
     }
-    this.#comments = more ? [...this.#comments, ...response.data.comments] : response.data.comments;
-    this.#commentsCursor = response.data.has_more ? response.data.next_cursor ?? "" : "";
+    if (!more) {this.#commentsSeenCursors.clear();}
+    this.#commentsSeenCursors.add(cursor);
+    const next = response.data.has_more ? response.data.next_cursor ?? "" : "";
+    if (!more || !next || !this.#commentsSeenCursors.has(next)) {
+      this.#comments = more ? [...this.#comments, ...response.data.comments] : response.data.comments;
+    }
+    this.#commentsCursor = next && !this.#commentsSeenCursors.has(next) ? next : "";
     this.#commentsLoaded = true;
     this.#renderComments();
     currentStatus.textContent = this.#comments.length ? "" : "Пока нет комментариев.";

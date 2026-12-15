@@ -10,7 +10,6 @@ import { validateAvatarFile } from "../../modules/validation";
 import { communityAvatar, communityPath, returnToLogin } from "./communityView";
 import { escapeHtml } from "@nexly/utils";
 import interestCloseIcon from "../../components/ProfileEditor/icons/interest-close.svg";
-import interestPlusIcon from "../../components/ProfileEditor/icons/interest-plus.svg";
 
 const SAVE_ERROR = "Не удалось подтвердить сохранение. Проверьте список сообществ перед повторной попыткой.";
 
@@ -315,7 +314,7 @@ export class CommunityFormPage {
       <p class="community-create__topics-title">Тематики:</p>
       <div class="community-create__topic-row">
         <ul class="community-create__topic-list">${tags}</ul>
-        ${canAdd ? `<button class="community-create__topic-add" type="button" data-action="add-topic" aria-label="Добавить тематику"><img src="${interestPlusIcon}" width="21" height="21" alt=""></button>` : ""}
+        ${canAdd ? `<button class="community-create__topic-add" type="button" data-action="add-topic" aria-label="Добавить тематику"></button>` : ""}
         ${this.#isAddingTopic ? '<input class="community-create__topic-input" maxlength="32" autocomplete="off" placeholder="Новая тематика" aria-label="Новая тематика">' : ""}
       </div>
       <p class="community-create__topic-note">${this.#topics.length >= 20 ? "Можно добавить не более 20 тематик." : ""}</p>

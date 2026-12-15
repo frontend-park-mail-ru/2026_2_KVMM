@@ -16,10 +16,7 @@ const MESSAGES = {
   nicknameChars:
     "Логин может содержать только латинские буквы, цифры, _ и . и начинаться с буквы",
   email: 'Введите правильный email "name@example.ru"',
-  phone: "Введите номер в формате +7 (999) 123-45-67",
-  phoneCountry: "Можно указать только российский номер, он начинается с +7",
-  phoneRegion:
-    "Такого кода нет в российской нумерации: после +7 идёт 3, 4, 8 или 9",
+  phone: "Введите номер с кодом страны, от 10 до 15 цифр после знака +",
   nameChars: "Можно использовать только буквы, пробел, дефис и апостроф",
   passwordMin: "Пароль должен содержать минимум 8 символов",
   passwordMax: "Пароль должен содержать не более 64 символов",
@@ -66,9 +63,7 @@ const AGE = { min: 14, max: 120 };
 const NICKNAME_PATTERN = /^[A-Za-z][A-Za-z0-9_.]*$/;
 const EMAIL_PATTERN =
   /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
-const PHONE_PATTERN = /^\+7[3489]\d{9}$/;
-const FOREIGN_PHONE_PATTERN = /^\+[0-689]/;
-const NON_RUSSIAN_CODE_PATTERN = /^\+7[0-2567]/;
+const PHONE_PATTERN = /^\+[1-9]\d{9,14}$/;
 const PHONE_LIKE_PATTERN = /^[\d\s()+-]+$/;
 const NAME_PATTERN = /^[\p{L}\p{M}]+([ '’-][\p{L}\p{M}]+)*$/u;
 const PASSWORD_CHARS_PATTERN = /^[\x21-\x7E]+$/;
@@ -284,20 +279,14 @@ export function normalizeLogin(value: string): string {
 }
 
 /**
- * Проверяет российский телефон: +7, код на 3, 4, 8 или 9 и ещё 9 цифр. Поле необязательное: пустое допустимо.
+ * Проверяет международный номер. Пустое поле допустимо.
  * @param value Телефон из поля с маской.
  * @returns Текст ошибки или пустая строка.
  */
 export function validatePhone(value: string): string {
   const phone = normalizePhone(value);
-  if (!phone) {
+  if (!value.trim()) {
     return "";
-  }
-  if (FOREIGN_PHONE_PATTERN.test(phone)) {
-    return MESSAGES.phoneCountry;
-  }
-  if (NON_RUSSIAN_CODE_PATTERN.test(phone)) {
-    return MESSAGES.phoneRegion;
   }
   return PHONE_PATTERN.test(phone) ? "" : MESSAGES.phone;
 }

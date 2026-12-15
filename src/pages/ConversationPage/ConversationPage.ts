@@ -28,7 +28,7 @@ const MESSAGES = {
 
 const ERRORS = {
   empty: "Напишите что-то в этот чат",
-  offline: "Нет соединения с сервером, попробуйте еще раз",
+  offline: "Нет связи с сервером. Попробуйте ещё раз.",
   unconfirmed:
     "Сервер не подтвердил отправку. Проверьте историю перед повторной отправкой",
   failed: "Не удалось отправить сообщение",
@@ -39,6 +39,7 @@ const DELETED = "Сообщение удалено";
 const MAX_LENGTH = 256;
 const LOAD_OLDER_OFFSET = 80;
 const STICK_TO_BOTTOM = 120;
+const CHAT_UID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /**
  * Пузырь сообщения: свои справа, чужие слева, удалённые — серым курсивом. Текст экранируется.
@@ -140,6 +141,9 @@ export class ConversationPage {
   #accessTimer = 0;
   #root!: HTMLElement;
   #rail!: HTMLElement;
+  #railItems = new Map<string, {markup: string; element: HTMLElement}>();
+  #loadingChats = false;
+  #unavailable = false;
   #header!: HTMLElement;
   #scroller!: HTMLElement;
   #list!: HTMLElement;
@@ -179,6 +183,10 @@ export class ConversationPage {
    */
   render(): void {
     const main = new AppLayout(this.#parent, this.#router, "messages").render();
+    if (!CHAT_UID.test(this.#chatUid)) {
+      main.innerHTML = '<p>Некорректная ссылка на диалог.</p><a href="/chats" data-link>К списку чатов</a>';
+      return;
+    }
     main.insertAdjacentHTML("beforeend", TEMPLATE);
     const root = main.lastElementChild as HTMLElement;
     const find = <T extends Element>(selector: string) =>
@@ -302,7 +310,10 @@ export class ConversationPage {
    * Загружает все чаты для левой колонки и шапки собеседника.
    */
   async #loadChats(): Promise<void> {
+    if (this.#loadingChats) {return;}
+    this.#loadingChats = true;
     const { status, data } = await loadAllChats();
+    this.#loadingChats = false;
     if (this.#isDestroyed) {
       return;
     }
@@ -310,7 +321,8 @@ export class ConversationPage {
       this.#goToLogin();
       return;
     }
-    this.#chats = data ?? [];
+    if (status !== 200 || !data) {return;}
+    this.#chats = data;
     this.#renderRail();
     this.#renderHeader();
   }
@@ -320,9 +332,29 @@ export class ConversationPage {
    */
   #renderRail(): void {
     this.#chats.sort((a, b) => chatActivity(b) - chatActivity(a));
-    this.#rail.innerHTML = this.#chats
-      .map((chat) => railTemplate(chat, this.#myUid, this.#chatUid))
-      .join("");
+    const active = new Set(this.#chats.map(chat => chat.uid));
+    for (const [uid, item] of this.#railItems) {
+      if (!active.has(uid)) {
+        item.element.remove();
+        this.#railItems.delete(uid);
+      }
+    }
+    let position = this.#rail.firstElementChild;
+    for (const chat of this.#chats) {
+      const markup = railTemplate(chat, this.#myUid, this.#chatUid);
+      let item = this.#railItems.get(chat.uid);
+      if (!item || item.markup !== markup) {
+        const template = document.createElement("template");
+        template.innerHTML = markup;
+        const element = template.content.firstElementChild as HTMLElement;
+        if (item?.element === position) {position = position.nextElementSibling;}
+        item?.element.remove();
+        item = {markup, element};
+        this.#railItems.set(chat.uid, item);
+      }
+      if (item.element !== position) {this.#rail.insertBefore(item.element, position);}
+      position = item.element.nextElementSibling;
+    }
   }
 
   /**
@@ -345,6 +377,7 @@ export class ConversationPage {
   }
 
   #renderHeader(): void {
+    if (this.#unavailable) {return;}
     const chat = this.#chats.find((item) => item.uid === this.#chatUid);
     if (!chat) {
       return;
@@ -399,10 +432,19 @@ export class ConversationPage {
     }
     if (response.status !== 200 || !response.data?.messages) {
       this.#isFailed = true;
-      this.#showNotice(MESSAGES.error);
-      this.#retry.hidden = false;
+      const unavailable = response.status === 403 || response.status === 404;
+      this.#showNotice(unavailable ? "Диалог недоступен" : response.status === 0 ? ERRORS.offline : MESSAGES.error);
+      this.#retry.hidden = unavailable;
       if (isFirst) {
         this.#setFormDisabled(true);
+      }
+      if (unavailable) {
+        this.#unavailable = true;
+        this.#form.inert = true;
+        this.#header.classList.add("conversation__header_hidden");
+        this.#messages.clear();
+        this.#list.replaceChildren();
+        this.#unsubscribe?.();
       }
       return;
     }
@@ -479,7 +521,10 @@ export class ConversationPage {
       this.#scroller.scrollTop -
       this.#scroller.clientHeight;
     this.#messages.set(message.uid, message);
-    this.#renderMessages();
+    const parentUid = message.reply_from ?? message.repost_from;
+    const parent = parentUid ? this.#messages.get(parentUid) ?? this.#parents.get(parentUid) : undefined;
+    this.#list.insertAdjacentHTML("beforeend", messageTemplate(message, this.#myUid, parent, this.#saved));
+    this.#showNotice("");
     if (distance < STICK_TO_BOTTOM || message.author_uid === this.#myUid) {
       this.#scrollToBottom();
     }

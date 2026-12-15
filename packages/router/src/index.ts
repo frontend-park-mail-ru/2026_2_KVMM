@@ -117,13 +117,15 @@ export class Router {
     });
 
     document.addEventListener("click", (event) => {
-      const link = (event.target as Element).closest("a[data-link]");
-      if (!link || event.ctrlKey || event.metaKey || event.shiftKey) {
+      const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[data-link]") : null;
+      if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey ||
+          event.shiftKey || event.altKey || link.target && link.target !== "_self" ||
+          link.hasAttribute("download") || link.origin !== location.origin) {
         return;
       }
 
       event.preventDefault();
-      this.navigate(link.getAttribute("href") ?? "/");
+      this.navigate(link.pathname + link.search + link.hash);
     });
 
     this.navigate(currentURL(), true);

@@ -22,9 +22,9 @@ const SERVER_ERRORS: Record<string, string> = {
   invalid_code_or_request: "Неверный или устаревший код",
   email_delivery_failed:
     "Не удалось отправить письмо. Новый код можно запросить через 2 минуты",
-  csrf_failed: "Сессия устарела, обновите страницу",
-  unauthorized: "Сессия истекла, войдите снова",
-  invalid_avatar: "Можно загрузить только изображение png или jpg",
+  csrf_failed: "Сессия устарела. Обновите страницу.",
+  unauthorized: "Сессия истекла. Войдите снова.",
+  invalid_avatar: "Выберите изображение в формате JPEG, PNG, WebP или GIF.",
   avatar_limit: "Загружено максимальное число фото",
 };
 
@@ -58,7 +58,10 @@ export function serverErrorMessage(
   if (known) {
     return known;
   }
-  return status === 0 || status >= 500 ? NETWORK_ERROR : fallback;
+  if (status === 0) {return "Не удалось связаться с сервером. Проверьте подключение и повторите попытку.";}
+  if (status === 401) {return SERVER_ERRORS.unauthorized;}
+  if (status === 403) {return "Недостаточно прав для этого действия.";}
+  return status >= 500 ? NETWORK_ERROR : fallback;
 }
 
 /**

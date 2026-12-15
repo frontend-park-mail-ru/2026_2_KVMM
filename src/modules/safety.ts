@@ -4,7 +4,7 @@ import { user } from "./user";
 import { openChat } from "./chats";
 import { social } from "./social";
 
-type Target = "match"|"profile"|"post"|"message"|"note";
+type Target = "profile"|"post"|"message"|"note";
 export const actions = (peer: string | undefined, target: Target = "profile", id = peer, text = ""): string => {
   if (!id || !user.profile || (peer === user.profile.uid && target === "profile")) {return "";}
   return `<button type="button" class="more-social" aria-label="Другие действия" aria-haspopup="dialog"
@@ -13,18 +13,33 @@ export const actions = (peer: string | undefined, target: Target = "profile", id
 
 function showActions(btn: HTMLButtonElement): void {
   const {object:target,key:id,owner:peer,text} = btn.dataset;
-  const other = peer && peer !== user.profile?.uid;
+  const weeklyMessage = target === "message" && btn.closest(".conversation__panel")?.querySelector(".week_chat");
+  const other = peer && peer !== user.profile?.uid && !weeklyMessage;
   const blocked = social.settings?.blocks.some(b=>b.uid===peer);
   const dialog = document.createElement("dialog");
   dialog.className="safety";
   const option = (action:string,label:string) => `<button type="button" class="button button_outline" data-option="${action}">${label}</button>`;
   const cancel = option("close","Отмена");
   dialog.innerHTML=`<form>
-    ${target==="post" ? option("save","Сохранить в Избранное") : ""}
     ${target==="message" ? option("forward","Переслать в Избранное") : ""}
     ${target==="note" ? (text ? option("edit","Изменить текст") : "")+option("delete","Удалить сообщение") : ""}
     ${other ? blocked ? option("unblock","Разблокировать") : option("block","Заблокировать пользователя") : ""}
     ${cancel}</form><small role="alert"></small>`;
+  if (target === "post") {
+    const files = btn.closest(".post")?.querySelectorAll<HTMLAnchorElement>(
+      ".attachment-link[download]:not(.post__comments *)",
+    );
+    const cancelButton = dialog.querySelector('[data-option="close"]')!;
+    files?.forEach((file) => {
+      const link = document.createElement("a");
+      link.className = "button button_outline";
+      link.href = file.href;
+      link.download = file.textContent ?? "";
+      link.textContent = files.length === 1 ? "Скачать файл" : "Скачать " + link.download;
+      link.onclick = () => dialog.close();
+      cancelButton.before(link);
+    });
+  }
   document.body.append(dialog);
   dialog.onclose=()=>dialog.remove();
   dialog.showModal();
@@ -37,7 +52,7 @@ function showActions(btn: HTMLButtonElement): void {
     if(value==="close"){dialog.close();return;}
     action=value;
     const label: Record<string,string>={block:"Заблокировать",unblock:"Разблокировать",delete:"Удалить",edit:"Сохранить"};
-    if(value==="save" || value==="forward"){form.requestSubmit();return;}
+    if(value==="forward"){form.requestSubmit();return;}
     const body = value==="edit" ? `<label>Текст сообщения<textarea name="details" maxlength="256" required>${esc(text ?? "")}</textarea></label>` :
       value==="delete" ? "Удалить сообщение из Избранного?" :
       value==="block" ? "Дружба и знакомство завершатся. История переписки сохранится." : "Разрешить общение согласно настройкам приватности?";
@@ -51,7 +66,7 @@ function showActions(btn: HTMLButtonElement): void {
     const data=new FormData(form);
     const block=action==="block";
     const details=String(data.get("details")??"");
-    const note=["save","edit","delete"].includes(action);
+    const note=["edit","delete"].includes(action);
     let problem="";
     if(action==="unblock"){
       problem=await social.act("unblock",{id:peer});
@@ -71,7 +86,7 @@ function showActions(btn: HTMLButtonElement): void {
     if(problem){return;}
     const refresh=block||["unblock","edit","delete"].includes(action);
     if(refresh){dialog.onclose=()=>{dialog.remove();location.reload();};}
-    if(action==="save"||action==="forward"){
+    if(action==="forward"){
       form.innerHTML="Сохранено в Избранном"+option("close","Готово");
     }else{dialog.close();}
   };

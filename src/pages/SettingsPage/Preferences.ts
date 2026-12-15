@@ -18,15 +18,14 @@ const sections = {
   privacy: [
     ["profile_name", "Имя", "all friends self"],
     ["surname", "Фамилия", "all friends self"],
-    ["patronymic", "Отчество", "all friends self"],
-    ["gender", "Пол", "all friends self"],
-    ["age", "Возраст", "all friends self"],
     ["birthday", "Дата рождения", "all friends self"],
     ["bio", "О себе", "all friends self"],
     ["city", "Город", "all friends self"],
     ["education", "Образование", "all friends self"],
-    ["workplace", "Работа", "all friends self"],
+    ["workplace", "Место работы", "all friends self"],
     ["interests", "Интересы", "all friends self"],
+  ],
+  messages: [
     ["messages", "Кто может писать мне", "all friends nobody"],
   ],
   matching: [
@@ -50,8 +49,12 @@ const options: Record<string, string> = {
 };
 type Group = keyof typeof sections;
 
+function settingsGroup(group: Group): Exclude<Group, "messages"> {
+  return group === "messages" ? "privacy" : group;
+}
+
 function form(group: Group, title: string, note = ""): string {
-  const values = social.settings![group];
+  const values = social.settings![settingsGroup(group)];
   const rows = sections[group].map(([key, label, choices]) => {
     if (key === "seasonal_effects" && !postRuntime.snowAvailable) {return "";}
     const value = key === "enabled" && values.paused ? false : values[key];
@@ -141,7 +144,8 @@ export function preferences(root: HTMLElement): () => void {
     if (!s) {root.insertAdjacentHTML("beforeend", '<button class="button button_outline" data-retry>Загрузить настройки</button>');return;}
     root.insertAdjacentHTML("beforeend", `
       ${form("general", "Основные")}
-      ${show ? form("privacy", "Приватность", "Почту и телефон видите только вы. Разрешение на чат знакомства действует отдельно.") : ""}
+      ${form("privacy", "Приватность", "Почту и телефон видите только вы.")}
+      ${form("messages", "Сообщения", "Разрешение на чат знакомства действует отдельно.")}
       ${social.enabled ? form("matching", "Знакомство недели", "Для новых друзей по интересам. От 18 лет. Отключение подбора не прерывает текущую неделю.") : ""}
       ${show ? '<details data-section="interests" class="settings__card preferences"><summary>Мои интересы</summary><div data-interests></div></details>' : ""}
 `);
@@ -152,10 +156,10 @@ export function preferences(root: HTMLElement): () => void {
   root.onchange = async (e) => {
     const input = e.target as HTMLInputElement;
     if (!input.name) {return;}
-    const group = input.closest("details")!.dataset.section!;
+    const group = input.closest("details")!.dataset.section as Group;
     const value = input.type === "checkbox" ? input.checked : input.value;
     root.inert = true;
-    const error = await social.save(group, input.name === "enabled" ? {enabled: value, paused: false, skip_next: false} : {[input.name]: value});
+    const error = await social.save(settingsGroup(group), input.name === "enabled" ? {enabled: value, paused: false, skip_next: false} : {[input.name]: value});
     root.inert = false;
     notice = error || "Сохранено";
     signature = "";

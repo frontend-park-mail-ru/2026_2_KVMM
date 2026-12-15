@@ -5,6 +5,7 @@ import { postRuntime } from "./modules/postRuntime";
 import { chatSocket } from "./modules/chatSocket";
 import { friendRequests } from "./modules/friendRequests";
 import { network } from "./modules/network";
+import { clearOfflineFeed, offlineFeedTemplate } from "./modules/offlineFeed";
 import { renderOfflineBanner } from "./components/OfflineBanner/OfflineBanner";
 import { watchAvatars } from "./modules/avatar";
 import { social } from "./modules/social";
@@ -75,8 +76,9 @@ const routes: Record<string, Route> = {
   },
 };
 
+const root = document.getElementById("root") as HTMLElement;
 const router = new Router(
-  document.getElementById("root") as HTMLElement,
+  root,
   routes,
   {
     isAuthorized: () => user.isAuthorized,
@@ -86,6 +88,7 @@ const router = new Router(
 );
 
 user.onChange(() => {
+  clearOfflineFeed(user.profile?.uid);
   social.reset();
   void postRuntime.refresh();
   if (user.isAuthorized) {
@@ -129,9 +132,38 @@ if (SERVICE_WORKER) {
   network.registerWorker();
 }
 
-const { status, data } = await api.me();
-if (status === 200 && isSession(data)) {
-  user.set(data);
+let checkingSession = false;
+async function startApp(): Promise<void> {
+  if (checkingSession) {return;}
+  checkingSession = true;
+  const retry = root.querySelector<HTMLButtonElement>(".offline-startup button, .offline-feed button");
+  if (retry) {retry.disabled = true;}
+  const { status, data } = await api.me();
+  checkingSession = false;
+  if (status === 0 || status >= 500) {
+    if (!retry) {
+      const savedFeed = status === 0 && location.pathname === "/feed" ? offlineFeedTemplate() : "";
+      root.innerHTML = savedFeed || `
+        <section class="offline-startup">
+          <h1>Не удалось подключиться к Nexly</h1>
+          <p>Проверьте подключение и повторите попытку.</p>
+          <button class="button button_outline" type="button">Повторить попытку</button>
+        </section>`;
+      root.querySelector("button")!.addEventListener("click", () => void startApp());
+    } else {
+      retry.disabled = false;
+    }
+    return;
+  }
+  window.removeEventListener("online", startApp);
+  root.querySelector(".offline-startup, .offline-feed")?.remove();
+  if (status === 200 && isSession(data)) {
+    user.set(data);
+  } else {
+    clearOfflineFeed();
+  }
+  router.start();
 }
 
-router.start();
+window.addEventListener("online", startApp);
+await startApp();

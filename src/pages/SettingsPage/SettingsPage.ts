@@ -34,10 +34,8 @@ export class SettingsPage {
         <div class="settings" data-preferences></div>
         <section class="settings__card">
           <h2>Устройства</h2>
-          ${postRuntime.settingsEnabled ? '<p class="settings__note">Список устройств и выход на всех устройствах пока недоступны.</p>' : ""}
           <div class="settings__actions">
             <button class="button button_outline" type="button" data-action="logout-current">Выйти на этом устройстве</button>
-            ${postRuntime.settingsEnabled ? '<button class="button button_danger" type="button" disabled>Выйти на всех устройствах</button>' : ""}
           </div>
           <p class="settings__error" role="alert"></p>
         </section>

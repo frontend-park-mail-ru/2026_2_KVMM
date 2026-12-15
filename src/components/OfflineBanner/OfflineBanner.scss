@@ -8,8 +8,10 @@
   margin: 0;
   padding: 8px 16px;
   border-radius: var(--radius-pill);
-  background: var(--color-text);
-  color: var(--color-text-inverse);
+  border: 1px solid var(--color-divider);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 2px 12px rgb(0 0 0 / 16%);
   font: var(--font-caption);
   text-align: center;
   transform: translateX(-50%);
@@ -17,4 +19,39 @@
   &_visible {
     display: block;
   }
+}
+
+@media (max-width: 767px) {
+  .offline-banner {
+    bottom: calc(80px + env(safe-area-inset-bottom));
+    width: max-content;
+  }
+}
+
+.offline-startup {
+  display: grid;
+  gap: 12px;
+  max-width: 420px;
+  margin: 15vh auto 0;
+  padding: 24px;
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: var(--color-text);
+
+  h1, p { margin: 0; }
+  h1 { font: var(--font-body-strong); }
+}
+
+.offline-feed {
+  display: grid;
+  gap: 16px;
+  max-width: 720px;
+  margin: 20px auto 110px;
+  padding: 0 16px;
+  overflow-wrap: anywhere;
+
+  h1, h2, p { margin: 0; }
+  h1 { font: var(--font-body-strong); }
+  h2 { font: var(--font-title); }
+  .post__text { white-space: pre-wrap; }
 }
