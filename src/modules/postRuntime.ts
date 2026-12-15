@@ -9,8 +9,10 @@ const DEFAULT_RUNTIME = {
   maxTextLength: MAX_LENGTH.post,
   likesEnabled: true,
   settingsEnabled: false,
-  snowEnabled: true,
+  snowEnabled: false,
+  flags: "",
 };
+let personalSnow = true;
 let runtime = DEFAULT_RUNTIME;
 let profileUid: string | undefined;
 let pendingRequest: AbortController | undefined;
@@ -25,7 +27,7 @@ function setRuntime(next: typeof DEFAULT_RUNTIME): void {
     runtime.maxTextLength === next.maxTextLength &&
     runtime.likesEnabled === next.likesEnabled &&
     runtime.settingsEnabled === next.settingsEnabled &&
-    runtime.snowEnabled === next.snowEnabled
+    runtime.snowEnabled === next.snowEnabled && runtime.flags === next.flags
   ) {
     return;
   }
@@ -52,7 +54,22 @@ export const postRuntime = {
 
   /** @returns Включён ли снег для текущего пользователя. */
   get snowEnabled(): boolean {
+    return runtime.snowEnabled && personalSnow;
+  },
+
+  get snowAvailable(): boolean {
     return runtime.snowEnabled;
+  },
+
+  flag(name: string): boolean {
+    return runtime.flags.split(",").includes(name);
+  },
+
+  setPersonalSnow(enabled: boolean): void {
+    if (enabled !== personalSnow) {
+      personalSnow = enabled;
+      listeners.forEach((listener) => listener());
+    }
   },
 
   /** Запоминает отказ сервера для текущей сессии до следующего снимка. */
@@ -116,6 +133,8 @@ export const postRuntime = {
       settingsEnabled: typeof settingsEnabled === "boolean"
         ? settingsEnabled
         : runtime.settingsEnabled,
+      flags: Object.keys(data ?? {}).filter((key) => key.startsWith("frontend.") && data?.[key] === true)
+        .map((key) => key.slice(9)).sort().join(","),
       snowEnabled: typeof snowEnabled === "boolean" ? snowEnabled : DEFAULT_RUNTIME.snowEnabled,
     });
   },

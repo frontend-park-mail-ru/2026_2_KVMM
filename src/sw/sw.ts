@@ -46,7 +46,7 @@ async function networkFirst(
 ): Promise<Response> {
   try {
     const response = await fetch(request);
-    if (response.ok && cacheName === API_CACHE) {
+    if (response.ok && cacheName === API_CACHE && !response.headers.get("Cache-Control")?.includes("no-store")) {
       const cache = await caches.open(cacheName);
       await cache.put(request, response.clone());
     }
@@ -125,6 +125,10 @@ sw.addEventListener("fetch", (event) => {
     url.pathname === "/onlineconf" ||
     url.pathname.startsWith("/onlineconf/") ||
     url.pathname.startsWith("/api/onlineconf/admin/") ||
+    url.pathname.startsWith("/api/profile/settings") ||
+    url.pathname === "/api/profile/weekly" ||
+    url.pathname.startsWith("/api/profiles/") ||
+    url.pathname.startsWith("/api/communities/subscriptions/") ||
     url.pathname === "/api/posts/runtime" ||
     url.pathname === "/api/community-posts/suggestions" ||
     url.pathname === "/api/profiles/search" ||

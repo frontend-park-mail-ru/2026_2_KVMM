@@ -28,5 +28,6 @@ export function toggleTheme(): Theme {
   } catch {
     // Тема действует до перезагрузки, если хранилище закрыто.
   }
+  document.dispatchEvent(new CustomEvent("theme-changed", { detail: theme }));
   return theme;
 }

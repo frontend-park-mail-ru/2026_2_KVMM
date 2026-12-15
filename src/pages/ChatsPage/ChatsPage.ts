@@ -1,3 +1,4 @@
+import { mountWeekly } from "../../components/Weekly";
 import { api } from "../../modules/api";
 import type { Chat, ShortProfile } from "../../modules/api";
 import type { Router } from "@nexly/router";
@@ -68,6 +69,8 @@ function rowTemplate(chat: Chat, myUid: string): string {
  */
 export class ChatsPage {
   #parent: HTMLElement;
+  #stopWeekly?: () => void;
+  #weeklyRoom = () => this.#load();
   #router: Router;
   #list!: HTMLElement;
   #status!: HTMLElement;
@@ -138,6 +141,8 @@ export class ChatsPage {
       onAction: (_action, person) => this.#write(person),
     });
     this.#suggestions.render();
+    document.addEventListener("weekly-room", this.#weeklyRoom);
+    this.#stopWeekly = mountWeekly(this.#parent, "list");
     this.#unsubscribe = chatSocket.onEvent((event) => this.#onEvent(event));
     this.#load();
   }
@@ -146,6 +151,8 @@ export class ChatsPage {
    * Отписывается от сокета и игнорирует ответы после ухода со страницы.
    */
   destroy(): void {
+    document.removeEventListener("weekly-room", this.#weeklyRoom);
+    this.#stopWeekly?.();
     this.#isDestroyed = true;
     this.#unsubscribe?.();
   }

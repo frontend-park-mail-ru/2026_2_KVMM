@@ -1,3 +1,4 @@
+import { mountWeekly } from "../../components/Weekly";
 import { api } from "../../modules/api";
 import type {
   ApiResult,
@@ -56,6 +57,7 @@ function relationshipsPage(
  */
 export class FriendsPage {
   #parent: HTMLElement;
+  #stopWeekly?: () => void;
   #router: Router;
   #status!: HTMLElement;
   #incoming!: PeopleSection;
@@ -85,6 +87,7 @@ export class FriendsPage {
       `<p class="friends-status friends-status_loading" role="status">${MESSAGES.loading}</p>
       <button class="button button_outline friends-retry" type="button" hidden>Повторить загрузку</button>`,
     );
+    this.#stopWeekly = mountWeekly(main, "friends");
     this.#status = main.querySelector(".friends-status") as HTMLElement;
     const retry = main.querySelector<HTMLButtonElement>(".friends-retry") as HTMLButtonElement;
     retry.addEventListener("click", () => this.#router.navigate("/friends", true));
@@ -177,6 +180,7 @@ export class FriendsPage {
    * Отписывается от проверки заявок и игнорирует ответы после ухода со страницы.
    */
   destroy(): void {
+    this.#stopWeekly?.();
     this.#isDestroyed = true;
     this.#unsubscribeRequests?.();
   }

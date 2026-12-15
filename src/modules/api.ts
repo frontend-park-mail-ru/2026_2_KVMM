@@ -19,6 +19,7 @@ export interface Profile {
   patronymic?: string;
   gender?: string;
   birthday?: string;
+  age?: number;
   bio?: string;
   city?: string;
   education?: string;
@@ -348,7 +349,7 @@ interface RequestOptions {
  * @param options.signal Сигнал отмены запроса.
  * @returns Статус и разобранный JSON или null.
  */
-async function request<T>(
+export async function request<T>(
   method: string,
   path: string,
   { body, csrf = method !== "GET", cache, signal }: RequestOptions = {},
@@ -622,6 +623,7 @@ export const api = {
     request<{
       max_text_length: number;
       likes_enabled: boolean;
+      [key: string]: unknown;
       "frontend.setting"?: boolean;
       "frontend.snow_enabled"?: boolean;
     }>(

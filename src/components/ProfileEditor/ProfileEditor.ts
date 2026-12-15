@@ -1,3 +1,4 @@
+import { postRuntime } from "../../modules/postRuntime";
 import type { Profile, ProfileInterest, ProfileUpdate } from "../../modules/api";
 import { escapeHtml } from "@nexly/utils";
 import { fieldConfigs } from "../../modules/profileFields";
@@ -228,6 +229,7 @@ export class ProfileEditor {
    */
   open(profile: Profile, avatarUrl: string, interests: ProfileInterest[]): void {
     this.#avatarUrl = avatarUrl;
+    this.#interestsPanel.hidden = !postRuntime.flag("profile_interests_enabled");
     this.#initialInterests = interests.map((interest) => ({ ...interest }));
     this.#interests = interests.map((interest) => ({ ...interest, isNew: false }));
     this.#isAddingInterest = false;

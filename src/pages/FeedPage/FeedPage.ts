@@ -1,3 +1,4 @@
+import { mountWeekly } from "../../components/Weekly";
 import { api } from "../../modules/api";
 import type { Router } from "@nexly/router";
 import { user } from "../../modules/user";
@@ -18,6 +19,7 @@ const MESSAGES = {
  */
 export class FeedPage {
   #parent: HTMLElement;
+  #stopWeekly?: () => void;
   #router: Router;
   #list: PostList | null = null;
   #stopSnow?: () => void;
@@ -57,6 +59,7 @@ export class FeedPage {
       },
     });
     this.#list.render();
+    this.#stopWeekly = mountWeekly(this.#parent.querySelector(".app-layout__discovery")!, "feed");
     syncSnowbank();
     this.#stopRuntimeWatch = postRuntime.onChange(syncSnowbank);
   }
@@ -65,6 +68,7 @@ export class FeedPage {
    * Снимает подгрузку при прокрутке и игнорирует ответы, пришедшие после ухода со страницы.
    */
   destroy(): void {
+    this.#stopWeekly?.();
     this.#list?.destroy();
     this.#stopRuntimeWatch?.();
     this.#stopSnow?.();

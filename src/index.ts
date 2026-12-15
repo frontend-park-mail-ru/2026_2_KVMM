@@ -7,6 +7,8 @@ import { friendRequests } from "./modules/friendRequests";
 import { network } from "./modules/network";
 import { renderOfflineBanner } from "./components/OfflineBanner/OfflineBanner";
 import { watchAvatars } from "./modules/avatar";
+import { social } from "./modules/social";
+import "./styles/social.scss";
 import { initTheme } from "./modules/theme";
 import { Router } from "@nexly/router";
 import { LoginPage } from "./pages/LoginPage/LoginPage";
@@ -83,6 +85,7 @@ const router = new Router(
 );
 
 user.onChange(() => {
+  social.reset();
   void postRuntime.refresh();
   if (user.isAuthorized) {
     chatSocket.start();
@@ -101,6 +104,7 @@ const syncSnow = (): void => {
 postRuntime.onChange(syncSnow);
 syncSnow();
 postRuntime.watch();
+social.watch();
 renderOfflineBanner(document.body);
 watchAvatars();
 const scrollTopButton = document.createElement("button");
@@ -117,7 +121,7 @@ window.addEventListener("scroll", () => {
 scrollTopButton.addEventListener("click", () => {
   window.scrollTo({
     top: 0,
-    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    behavior: document.documentElement.classList.contains("no-motion") || window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
   });
 });
 if (SERVICE_WORKER) {

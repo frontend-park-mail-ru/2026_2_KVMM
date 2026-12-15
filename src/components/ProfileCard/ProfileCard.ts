@@ -16,6 +16,7 @@ export interface ProfileCardData {
   avatarPath: string | null;
   bio?: string;
   birthday?: string;
+  age?: number;
   city?: string;
   education?: string;
   workplace?: string;
@@ -82,6 +83,7 @@ export function profileCardTemplate(data: ProfileCardData): string {
   const { name, avatarPath, actions } = data;
   const facts = [
     [cityIcon, "Город", data.city],
+    [birthdayIcon, "Возраст", data.age === undefined ? "" : String(data.age)],
     [educationIcon, "Образование", data.education],
     [birthdayIcon, "Дата рождения", data.birthday ? formatBirthday(data.birthday) : ""],
     [workIcon, "Место работы", data.workplace],

@@ -1,3 +1,4 @@
+import { mountWeekly } from "../../components/Weekly";
 import { filePicker, bindFilePicker, clearFiles } from "../../modules/filePicker";
 import { attachmentsTemplate, uploadAttachments } from "../../modules/attachments";
 import sendIcon from "./icons/send.svg";
@@ -126,6 +127,7 @@ const TEMPLATE = `
  */
 export class ConversationPage {
   #parent: HTMLElement;
+  #stopWeekly?: () => void;
   #router: Router;
   #chatUid: string;
   #root!: HTMLElement;
@@ -247,6 +249,7 @@ export class ConversationPage {
       }
     });
 
+    this.#stopWeekly = mountWeekly(this.#parent, "chat", this.#chatUid);
     this.#unsubscribe = chatSocket.onEvent((event) => this.#onEvent(event));
     chatSocket.refresh([this.#chatUid]);
     const chats = recentChats(this.#chatUid);
@@ -264,6 +267,7 @@ export class ConversationPage {
    * Отписывается от сокета и игнорирует ответы после ухода со страницы.
    */
   destroy(): void {
+    this.#stopWeekly?.();
     this.#isDestroyed = true;
     this.#unsubscribe?.();
   }
