@@ -34,7 +34,7 @@ function communityTemplate(community: CommunityDetails): string {
     ? '<button class="button button_danger" type="button" data-action="delete-community">Удалить</button>'
     : "";
   const subscription = community.can_delete ? "" : `
-    <button class="button button_pill" type="button" data-action="subscription">
+    <button class="button button_outline" type="button" data-action="subscription">
       ${subscribed ? "Отписаться" : "Подписаться"}
     </button>
   `;
