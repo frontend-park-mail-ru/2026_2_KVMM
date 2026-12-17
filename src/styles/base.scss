@@ -42,7 +42,6 @@ textarea {
 
 [data-theme="dark"] {
   .sidebar__item:not([aria-current="page"]) .sidebar__icon,
-  .sidebar__item[href="/settings"] .sidebar__icon,
   .post__edit-icon,
   img.post__action-icon,
   .conversation__send-icon {
