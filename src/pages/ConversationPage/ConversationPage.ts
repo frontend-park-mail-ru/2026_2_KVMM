@@ -66,7 +66,7 @@ function messageTemplate(message: ChatMessage, myUid: string, parent?: ChatMessa
       ${message.sticker ? `<img class="conversation__sticker" src="${escapeHtml(message.sticker.image_url)}" alt="${escapeHtml(message.sticker.description || "Стикер")}" loading="lazy">` : ""}
       ${post ? `<blockquote class="conversation__quote"><a data-link href="${post.community?"/communities/"+encodeURIComponent(post.community):"/profile/"+encodeURIComponent(post.profile ?? "")}">К автору публикации</a><p class="conversation__text">${escapeHtml(post.text)}</p>${attachmentsTemplate(post.files)}</blockquote>` : ""}
       <div class="conversation__message-meta">
-        ${actions(message.author_uid,saved?"note":"message",message.uid,saved && !post && !message.repost_from ? message.message_text??"" : "")}
+        ${actions(message.author_uid,saved?"note":"message",message.uid,!post && !message.repost_from && message.author_uid === myUid ? message.message_text??"" : "")}
         ${message.message_text !== null || hasContent ? '<button class="conversation__reply" type="button" data-action="reply">Ответить</button>' : ""}
         <time class="conversation__date" datetime="${escapeHtml(message.created_at)}">${formatDate(message.created_at)}</time>
       </div>
@@ -539,6 +539,31 @@ export class ConversationPage {
    * @param event Событие сокета.
    */
   #onEvent(event: ChatEvent): void {
+    if (event.type === "message_deleted") {
+      if (event.chat_uid === this.#chatUid) {
+        const changed = this.#messages.delete(event.message.uid);
+        const parentChanged = this.#parents.delete(event.message.uid);
+        if (this.#replyTo?.uid === event.message.uid) { this.#setReply(); }
+        if (changed || parentChanged) { this.#renderMessages(); }
+      }
+      const chat = this.#chats.find((item) => item.uid === event.chat_uid);
+      if (chat?.last_message?.uid === event.message.uid) { void this.#loadChats(); }
+      return;
+    }
+    if (event.type === "message_updated") {
+      const message = this.#messages.get(event.message.uid) ?? this.#parents.get(event.message.uid);
+      if (event.chat_uid === this.#chatUid && message && (!message.updated_at || message.updated_at <= event.message.updated_at)) {
+        message.message_text = event.message.message_text;
+        message.updated_at = event.message.updated_at;
+        this.#renderMessages();
+      }
+      const chat = this.#chats.find((item) => item.uid === event.chat_uid);
+      if (chat?.last_message?.uid === event.message.uid) {
+        chat.last_message.message_text = event.message.message_text;
+        chat.last_message.updated_at = event.message.updated_at;
+      }
+      return;
+    }
     if (event.type !== "message") {
       return;
     }
