@@ -143,7 +143,6 @@ export class ConversationPage {
   #rail!: HTMLElement;
   #railItems = new Map<string, {markup: string; element: HTMLElement}>();
   #loadingChats = false;
-  #unavailable = false;
   #header!: HTMLElement;
   #scroller!: HTMLElement;
   #list!: HTMLElement;
@@ -184,7 +183,7 @@ export class ConversationPage {
   render(): void {
     const main = new AppLayout(this.#parent, this.#router, "messages").render();
     if (!CHAT_UID.test(this.#chatUid)) {
-      main.innerHTML = '<p>Некорректная ссылка на диалог.</p><a href="/chats" data-link>К списку чатов</a>';
+      this.#router.navigate("/chats", true);
       return;
     }
     main.insertAdjacentHTML("beforeend", TEMPLATE);
@@ -193,6 +192,17 @@ export class ConversationPage {
       root.querySelector(selector) as T;
     this.#root = root;
     this.#rail = find(".conversation__chats");
+    this.#rail.addEventListener("click", (event) => {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+        return;
+      }
+      const link = event.target instanceof Element
+        ? event.target.closest<HTMLAnchorElement>('.conversation__chat[aria-current="page"]')
+        : null;
+      if (link) {
+        event.preventDefault();
+      }
+    });
     this.#header = find(".conversation__header");
     this.#scroller = find(".conversation__messages");
     this.#list = find(".conversation__list");
@@ -377,7 +387,6 @@ export class ConversationPage {
   }
 
   #renderHeader(): void {
-    if (this.#unavailable) {return;}
     const chat = this.#chats.find((item) => item.uid === this.#chatUid);
     if (!chat) {
       return;
@@ -431,20 +440,15 @@ export class ConversationPage {
       return;
     }
     if (response.status !== 200 || !response.data?.messages) {
+      if (response.status === 403 || response.status === 404) {
+        this.#router.navigate("/chats", true);
+        return;
+      }
       this.#isFailed = true;
-      const unavailable = response.status === 403 || response.status === 404;
-      this.#showNotice(unavailable ? "Диалог недоступен" : response.status === 0 ? ERRORS.offline : MESSAGES.error);
-      this.#retry.hidden = unavailable;
+      this.#showNotice(response.status === 0 ? ERRORS.offline : MESSAGES.error);
+      this.#retry.hidden = false;
       if (isFirst) {
         this.#setFormDisabled(true);
-      }
-      if (unavailable) {
-        this.#unavailable = true;
-        this.#form.inert = true;
-        this.#header.classList.add("conversation__header_hidden");
-        this.#messages.clear();
-        this.#list.replaceChildren();
-        this.#unsubscribe?.();
       }
       return;
     }
