@@ -79,6 +79,7 @@ export class ChatsPage {
   #chats = new Map<string, Chat>();
   #unsubscribe: (() => void) | null = null;
   #isDestroyed = false;
+  #request = 0;
 
   /**
    * @param parent Контейнер страницы.
@@ -167,10 +168,12 @@ export class ChatsPage {
 
   /**
    * Загружает все чаты и просит сокет подписаться на них. Если чатов нет — подсказка и возможные знакомые.
+   * @param refreshSubscriptions После события subscribed повторное подключение не требуется.
    */
-  async #load(): Promise<void> {
+  async #load(refreshSubscriptions = true): Promise<void> {
+    const request = ++this.#request;
     const { status, data } = await loadAllChats();
-    if (this.#isDestroyed) {
+    if (this.#isDestroyed || request !== this.#request) {
       return;
     }
     this.#status.classList.remove("chat-list__status_loading");
@@ -186,14 +189,14 @@ export class ChatsPage {
     this.#chats = new Map(data.map((chat) => [chat.uid, chat]));
     this.#retry.hidden = true;
     this.#renderList();
-    chatSocket.refresh(data.map((chat) => chat.uid));
+    if (refreshSubscriptions && data.length) {chatSocket.refresh(data.map((chat) => chat.uid));}
     if (data.length) {
       this.#status.textContent = "";
       return;
     }
     this.#status.textContent = MESSAGES.loading;
     const suggestionsStatus = await this.#suggestions.load();
-    if (this.#isDestroyed) {
+    if (this.#isDestroyed || request !== this.#request) {
       return;
     }
     if (suggestionsStatus === 401) {
@@ -221,6 +224,18 @@ export class ChatsPage {
    * @param event Событие сокета.
    */
   #onEvent(event: ChatEvent): void {
+    if (event.type === "subscribed") {
+      void this.#load(false);
+      return;
+    }
+    if (event.type === "message_updated") {
+      const last = this.#chats.get(event.chat_uid)?.last_message;
+      if (last?.uid === event.message.uid && (!last.updated_at || last.updated_at <= event.message.updated_at)) {
+        Object.assign(last, event.message);
+        this.#renderList();
+      }
+      return;
+    }
     if (event.type === "message_deleted") {
       if (this.#chats.get(event.chat_uid)?.last_message?.uid === event.message.uid) { void this.#load(); }
       return;

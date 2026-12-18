@@ -35,6 +35,8 @@ const ERRORS = {
 };
 
 const OFFLINE_CODES = new Set(["connection_lost", "stopped"]);
+const drafts = new Map<string, string>();
+user.onChange(() => drafts.clear());
 const DELETED = "Сообщение удалено";
 const MAX_LENGTH = 256;
 const LOAD_OLDER_OFFSET = 80;
@@ -147,7 +149,11 @@ export class ConversationPage {
   #root!: HTMLElement;
   #rail!: HTMLElement;
   #railItems = new Map<string, {markup: string; element: HTMLElement}>();
-  #loadingChats = false;
+  #chatRequest = 0;
+  #historyRequest = 0;
+  #recovering = false;
+  #pendingEdits = new Map<string, Extract<ChatEvent, {type: "message_updated"}>["message"]>();
+  #deleted = new Set<string>();
   #header!: HTMLElement;
   #scroller!: HTMLElement;
   #list!: HTMLElement;
@@ -215,12 +221,18 @@ export class ConversationPage {
     this.#form = find(".conversation__form");
     bindFilePicker(this.#form);
     this.#input = find(".conversation__input");
+    this.#input.value = drafts.get(this.#chatUid) ?? "";
+    if (this.#input.value) {this.#fitInput();}
     this.#send = find(".conversation__send");
     this.#error = find(".conversation__error");
     this.#retry = find(".conversation__retry");
     this.#replyDraft = find(".conversation__reply-draft");
     this.#setFormDisabled(true);
     this.#retry.addEventListener("click", () => {
+      if (this.#recovering) {
+        void this.#recover();
+        return;
+      }
       this.#isFailed = false;
       this.#retry.hidden = true;
       this.#showNotice(MESSAGES.loading);
@@ -271,6 +283,8 @@ export class ConversationPage {
       }
     });
     this.#input.addEventListener("input", () => {
+      if (this.#input.value) {drafts.set(this.#chatUid, this.#input.value);}
+      else {drafts.delete(this.#chatUid);}
       this.#setError("");
       this.#fitInput();
     });
@@ -325,11 +339,9 @@ export class ConversationPage {
    * Загружает все чаты для левой колонки и шапки собеседника.
    */
   async #loadChats(): Promise<void> {
-    if (this.#loadingChats) {return;}
-    this.#loadingChats = true;
+    const request = ++this.#chatRequest;
     const { status, data } = await loadAllChats();
-    this.#loadingChats = false;
-    if (this.#isDestroyed) {
+    if (this.#isDestroyed || request !== this.#chatRequest) {
       return;
     }
     if (status === 401) {
@@ -396,6 +408,7 @@ export class ConversationPage {
     if (!chat) {
       return;
     }
+    const wasSaved = this.#saved;
     this.#saved=isSaved(chat);
     const person=chat.participants?.[0];
     this.#restricted=person?.blocked_by_me?"Вы заблокировали этого пользователя":person?.interaction_disabled?"Отправка сообщений недоступна":"";
@@ -404,7 +417,7 @@ export class ConversationPage {
       this.#setFormDisabled(Boolean(this.#restricted));
       this.#setError(this.#restricted);
     }
-    if(this.#messages.size){this.#renderMessages();}
+    if (wasSaved !== this.#saved && this.#messages.size) {this.#renderMessages();}
     const partner = chatPartner(chat, this.#myUid);
     const { name, avatarPath } = partnerView(partner);
     const href =
@@ -431,12 +444,13 @@ export class ConversationPage {
    */
   async #loadOlder(): Promise<void> {
     const isFirst = !this.#isStarted;
-    if (this.#isLoading || this.#isFailed || (!isFirst && !this.#hasMore)) {
+    if (this.#recovering || this.#isLoading || this.#isFailed || (!isFirst && !this.#hasMore)) {
       return;
     }
     this.#isLoading = true;
+    const request = ++this.#historyRequest;
     const response = await api.chatMessages(this.#chatUid, this.#cursor);
-    if (this.#isDestroyed) {
+    if (this.#isDestroyed || request !== this.#historyRequest) {
       return;
     }
     this.#isLoading = false;
@@ -471,6 +485,7 @@ export class ConversationPage {
     const oldHeight = this.#scroller.scrollHeight;
     const oldTop = this.#scroller.scrollTop;
     const older = [...response.data.messages]
+      .filter(message => !this.#deleted.has(message.uid))
       .reverse()
       .map((message) => [message.uid, message] as const);
     this.#messages = new Map([...older, ...this.#messages]);
@@ -486,17 +501,119 @@ export class ConversationPage {
     }
   }
 
+  /** Читает историю с конца до границы, зафиксированной до новых событий сокета. */
+  async #recover(): Promise<void> {
+    this.#retry.hidden = true;
+    this.#isFailed = false;
+    this.#isLoading = false;
+    if (!this.#isStarted) {
+      await this.#loadOlder();
+      return;
+    }
+    const request = ++this.#historyRequest;
+    this.#recovering = true;
+    this.#pendingEdits.clear();
+    const known = new Set(this.#messages.keys());
+    const oldest = known.values().next().value;
+    const since = oldest && this.#messages.get(oldest)?.created_at;
+    const history: ChatMessage[] = [];
+    const parents = new Map<string, ChatMessage>();
+    const seen = new Set<string>();
+    let cursor = "";
+    while (true) {
+      const {status, data} = await api.chatMessages(this.#chatUid, cursor);
+      if (this.#isDestroyed || request !== this.#historyRequest) {return;}
+      if (status === 401) {this.#goToLogin(); return;}
+      if (status === 403 || status === 404) {this.#router.navigate("/chats", true); return;}
+      if (status !== 200 || !data?.messages) {
+        this.#showNotice(status === 0 ? ERRORS.offline : MESSAGES.error);
+        this.#retry.hidden = false;
+        return;
+      }
+      for (const parent of data.parents ?? []) {parents.set(parent.uid, parent);}
+      history.push(...data.messages);
+      seen.add(cursor);
+      const next = nextCursor(cursor, data, seen);
+      if (data.has_more && !next.hasMore) {
+        this.#showNotice(MESSAGES.error);
+        this.#retry.hidden = false;
+        return;
+      }
+      // Самое старое открытое сообщение могли удалить за время обрыва.
+      const reachedStart = data.messages.some(message =>
+        message.uid === oldest || (since && Date.parse(message.created_at) < Date.parse(since)),
+      );
+      if (!next.hasMore || reachedStart) {
+        this.#cursor = next.cursor;
+        this.#hasMore = next.hasMore;
+        this.#seenCursors = seen;
+        break;
+      }
+      cursor = next.cursor;
+    }
+    this.#recovering = false;
+    this.#mergeHistory(history, parents, known);
+  }
+
+  #mergeHistory(history: ChatMessage[], parents: Map<string, ChatMessage>, known: Set<string>): void {
+    const {scrollHeight, scrollTop, clientHeight} = this.#scroller;
+    const previous = this.#messages;
+    const markup = new Map([...previous].map(([uid, message]) => [uid, this.#markup(message)]));
+    const nodes = new Map([...this.#list.children].map(node => [(node as HTMLElement).dataset.uid, node]));
+    const anchor = [...nodes.values()].find(node => node.getBoundingClientRect().bottom > this.#scroller.getBoundingClientRect().top);
+    const anchorTop = anchor?.getBoundingClientRect().top;
+    this.#messages = new Map();
+    this.#parents = parents;
+    for (const message of history.reverse()) {
+      if (!this.#deleted.has(message.uid)) {this.#messages.set(message.uid, message);}
+    }
+    // События после снимка сервера могут отсутствовать в HTTP-ответе.
+    for (const [uid, message] of previous) {
+      if (!known.has(uid) && !this.#messages.has(uid)) {this.#messages.set(uid, message);}
+    }
+    for (const uid of this.#deleted) {this.#parents.delete(uid);}
+    for (const [uid, edit] of this.#pendingEdits) {
+      const message = this.#messages.get(uid) ?? this.#parents.get(uid);
+      if (message && (!message.updated_at || message.updated_at <= edit.updated_at)) {Object.assign(message, edit);}
+    }
+    this.#pendingEdits.clear();
+    if (this.#replyTo) {this.#setReply(this.#messages.get(this.#replyTo.uid));}
+    for (const [uid, node] of nodes) {
+      if (!uid || !this.#messages.has(uid)) {node.remove();}
+    }
+    let position = this.#list.firstElementChild;
+    for (const [uid, message] of this.#messages) {
+      const html = this.#markup(message);
+      let node = nodes.get(uid);
+      if (!node || markup.get(uid) !== html) {
+        const template = document.createElement("template");
+        template.innerHTML = html;
+        const replacement = template.content.firstElementChild!;
+        if (node === position) {position = replacement;}
+        node?.replaceWith(replacement);
+        node = replacement;
+      }
+      if (position !== node) {this.#list.insertBefore(node, position);}
+      position = node.nextElementSibling;
+    }
+    this.#showNotice(this.#messages.size ? "" : MESSAGES.empty);
+    if (scrollHeight - scrollTop - clientHeight < STICK_TO_BOTTOM) {this.#scrollToBottom();}
+    else if (anchor?.isConnected && anchorTop !== undefined) {
+      this.#scroller.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
+    } else {this.#scroller.scrollTop = scrollTop;}
+  }
+
+  #markup(message: ChatMessage): string {
+    const uid = message.reply_from ?? message.repost_from;
+    return messageTemplate(message, this.#myUid, uid ? this.#messages.get(uid) ?? this.#parents.get(uid) : undefined, this.#saved);
+  }
+
   /**
    * Перерисовывает переписку от старых сообщений к новым и показывает подсказку для пустого диалога.
    */
   #renderMessages(): void {
     const messages = [...this.#messages.values()];
-    this.#list.innerHTML = messages
-      .map((message) => {
-        const uid = message.reply_from ?? message.repost_from;
-        return messageTemplate(message, this.#myUid, uid ? this.#messages.get(uid) ?? this.#parents.get(uid) : undefined,this.#saved);
-      })
-      .join("");
+    this.#list.innerHTML = messages.map(message => this.#markup(message)).join("");
     this.#showNotice(messages.length ? "" : MESSAGES.empty);
   }
 
@@ -522,7 +639,7 @@ export class ConversationPage {
    * @param message Сообщение.
    */
   #addMessage(message: ChatMessage): void {
-    if (this.#messages.has(message.uid) || this.#isFailed) {
+    if (this.#messages.has(message.uid) || this.#deleted.has(message.uid)) {
       return;
     }
     const distance =
@@ -544,8 +661,14 @@ export class ConversationPage {
    * @param event Событие сокета.
    */
   #onEvent(event: ChatEvent): void {
+    if (event.type === "subscribed") {
+      void this.#loadChats();
+      void this.#recover();
+      return;
+    }
     if (event.type === "message_deleted") {
       if (event.chat_uid === this.#chatUid) {
+        this.#deleted.add(event.message.uid);
         const changed = this.#messages.delete(event.message.uid);
         const parentChanged = this.#parents.delete(event.message.uid);
         if (this.#replyTo?.uid === event.message.uid) { this.#setReply(); }
@@ -556,6 +679,9 @@ export class ConversationPage {
       return;
     }
     if (event.type === "message_updated") {
+      if (this.#recovering && event.chat_uid === this.#chatUid) {
+        this.#pendingEdits.set(event.message.uid, event.message);
+      }
       const message = this.#messages.get(event.message.uid) ?? this.#parents.get(event.message.uid);
       if (event.chat_uid === this.#chatUid && message && (!message.updated_at || message.updated_at <= event.message.updated_at)) {
         message.message_text = event.message.message_text;
@@ -650,9 +776,8 @@ export class ConversationPage {
     try { attachments = await uploadAttachments(files); }
     catch (error) { this.#setFormDisabled(false); this.#setError(error instanceof Error ? error.message : "Не удалось загрузить файлы."); return; }
     const result = await chatSocket.send(this.#chatUid, text, this.#replyTo?.uid, attachments);
-    if (this.#isDestroyed) {
-      return;
-    }
+    if (result.ok && drafts.get(this.#chatUid)?.trim() === text) {drafts.delete(this.#chatUid);}
+    if (this.#isDestroyed) {return;}
     this.#setFormDisabled(false);
     this.#onSent(result);
   }

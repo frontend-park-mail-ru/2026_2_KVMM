@@ -31,6 +31,7 @@ export interface PostListMessages {
 export interface PostListConfig {
   load: (cursor: string, limit: number) => Promise<ApiResult<FeedResponse>>;
   onPageLoaded?: (posts: PostData[], cursor: string) => void;
+  offlineTemplate?: () => string;
   restoreScrollY?: number;
   messages: PostListMessages;
   fill?: boolean;
@@ -103,9 +104,8 @@ export class PostList {
       document.addEventListener("visibilitychange", this.#onVisible);
     }
     this.#status.addEventListener("click", (event) => {
-      if ((event.target as Element).closest(".post-list__retry")) {
-        this.#hasError = false;
-        this.#loadPage();
+      if ((event.target as Element).closest("button")) {
+        this.#retry();
       }
     });
     window.addEventListener("scroll", this.#onScroll, { passive: true });
@@ -120,6 +120,7 @@ export class PostList {
    */
   destroy(): void {
     this.#isDestroyed = true;
+    window.removeEventListener("online", this.#retry);
     this.#stopRuntimeWatch?.();
     window.removeEventListener("scroll", this.#onScroll);
     clearInterval(this.#timer);
@@ -312,6 +313,12 @@ export class PostList {
     this.#status.innerHTML = status === "error" ? message + RETRY : message;
   }
 
+  #retry = (): void => {
+    window.removeEventListener("online", this.#retry);
+    this.#hasError = false;
+    void this.#loadPage();
+  };
+
   /**
    * Загружает следующую страницу постов. Дубли по UUID пропускаются. Отсутствующий или повторный курсор завершает подгрузку.
    */
@@ -322,7 +329,7 @@ export class PostList {
 
     this.#isLoading = true;
     this.#setStatus("loading");
-    const { status, data } = await this.#config.load(this.#cursor, PAGE_SIZE);
+    const { status, data, fromOfflineCache } = await this.#config.load(this.#cursor, PAGE_SIZE);
     this.#isLoading = false;
 
     if (this.#isDestroyed) {
@@ -331,6 +338,21 @@ export class PostList {
     if (status === 401) {
       this.#config.onUnauthorized();
       return;
+    }
+    if (this.#config.offlineTemplate && (status === 0 || fromOfflineCache)) {
+      const saved = this.#posts.size === 0 ? this.#config.offlineTemplate() : "";
+      if (saved || status === 0) {
+        window.addEventListener("online", this.#retry, { once: true });
+      }
+      if (saved) {
+        this.#hasError = true;
+        this.#status.classList.remove("post-list__status_fill");
+        this.#status.innerHTML = saved;
+        if (this.#restoreScrollY !== undefined) {
+          window.scrollTo({ top: this.#restoreScrollY, behavior: "instant" });
+        }
+        return;
+      }
     }
     if (status !== 200 || !data || !Array.isArray(data.posts)) {
       this.#hasError = true;
@@ -345,7 +367,9 @@ export class PostList {
         this.#newestTimestamp ??= Date.parse(post.created_at);
       }
     }
-    this.#config.onPageLoaded?.(data.posts, this.#cursor);
+    if (!fromOfflineCache) {
+      this.#config.onPageLoaded?.(data.posts, this.#cursor);
+    }
     this.#seenCursors.add(this.#cursor);
     ({ cursor: this.#cursor, hasMore: this.#hasMore } = nextCursor(
       this.#cursor,

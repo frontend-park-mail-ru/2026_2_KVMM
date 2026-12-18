@@ -8,6 +8,7 @@ import { user } from "./user";
 
 const MAX_PAGES = 10;
 let cachedChats: { owner: string; expires: number; chats: Chat[] } | undefined;
+let listRequest = 0;
 user.onChange(() => { cachedChats = undefined; });
 
 /**
@@ -82,6 +83,42 @@ export function chatActivity(chat: Chat): number {
  */
 export async function loadAllChats(): Promise<ApiResult<Chat[]>> {
   const owner = user.profile?.uid;
+  const request = ++listRequest;
+  // Сохраняем изменения, пришедшие во время загрузки страниц списка.
+  const updates = new Map<string, NonNullable<Chat["last_message"]>>();
+  const edits = new Map<string, Pick<NonNullable<Chat["last_message"]>, "message_text" | "updated_at">>();
+  const stop = chatSocket.onEvent(event => {
+    if (event.type === "message") {updates.set(event.chat_uid, event.message);}
+    if (event.type === "message_updated") {edits.set(event.message.uid, event.message);}
+    if (event.type === "message_deleted" && updates.get(event.chat_uid)?.uid === event.message.uid) {
+      updates.delete(event.chat_uid);
+    }
+  });
+  try {
+    const result = await fetchChats();
+    for (const chat of result.data ?? []) {
+      const latest = updates.get(chat.uid);
+      if (latest && (!chat.last_message || latest.created_at >= chat.last_message.created_at)) {
+        chat.last_message = latest;
+      }
+      const last = chat.last_message;
+      const edit = last && edits.get(last.uid);
+      if (last && edit?.updated_at && (!last.updated_at || last.updated_at <= edit.updated_at)) {
+        Object.assign(last, edit);
+      }
+    }
+    result.data?.sort((a, b) => chatActivity(b) - chatActivity(a));
+    if (result.data && request === listRequest && owner && owner === user.profile?.uid) {
+      cachedChats = { owner, expires: Date.now() + 30_000, chats: result.data };
+    }
+    return result;
+  } finally {
+    stop();
+  }
+}
+
+async function fetchChats(): Promise<ApiResult<Chat[]>> {
+  const owner = user.profile?.uid;
   const chats = new Map<string, Chat>();
   const seen = new Set<string>();
   let cursor = "";
@@ -105,13 +142,7 @@ export async function loadAllChats(): Promise<ApiResult<Chat[]>> {
     const saved = await openChat(owner);
     if (saved.data?.uid) {chats.set(saved.data.uid,saved.data);}
   }
-  const list = [...chats.values()].sort(
-    (a, b) => chatActivity(b) - chatActivity(a),
-  );
-  if (owner && owner === user.profile?.uid) {
-    cachedChats = { owner, expires: Date.now() + 30_000, chats: list };
-  }
-  return { status: 200, data: list };
+  return { status: 200, data: [...chats.values()] };
 }
 
 /**

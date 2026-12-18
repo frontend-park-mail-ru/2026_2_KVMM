@@ -285,6 +285,7 @@ export interface ApiError {
  */
 export interface ApiResult<T> {
   status: number;
+  fromOfflineCache?: boolean;
   data: (T & Partial<ApiError>) | null;
 }
 
@@ -384,7 +385,7 @@ export async function request<T>(
   const data = (await response
     .json()
     .catch(() => null)) as ApiResult<T>["data"];
-  return { status: response.status, data };
+  return { status: response.status, data, fromOfflineCache: response.headers.has("X-Nexly-Cache") };
 }
 
 /**

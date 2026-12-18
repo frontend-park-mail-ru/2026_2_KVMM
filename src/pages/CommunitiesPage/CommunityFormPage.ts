@@ -345,17 +345,22 @@ export class CommunityFormPage {
     const deleted = this.#initialTopics.filter(({ uid }) => !currentUIDs.has(uid));
     for (const topic of deleted) {
       const response = await api.deleteCommunityTopic(communityUID, topic.uid);
+      if (this.#destroyed) {return false;}
       if (response.status !== 204) {
         this.#error.textContent = serverErrorMessage(response, "Не удалось удалить тематику.");
         return false;
       }
+      this.#initialTopics = this.#initialTopics.filter(item => item.uid !== topic.uid);
     }
     for (const topic of this.#topics.filter(({ isNew }) => isNew)) {
       const response = await api.addCommunityTopic(communityUID, topic.name);
-      if (response.status !== 201) {
+      if (this.#destroyed) {return false;}
+      if (response.status !== 201 || !response.data?.uid) {
         this.#error.textContent = serverErrorMessage(response, "Не удалось добавить тематику.");
         return false;
       }
+      this.#initialTopics.push(response.data);
+      Object.assign(topic, response.data, { isNew: false });
     }
     return true;
   }

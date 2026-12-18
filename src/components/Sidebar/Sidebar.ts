@@ -179,6 +179,13 @@ export class Sidebar {
     });
   }
 
+  /** Снимает все подписки при смене страницы. */
+  destroy(): void {
+    this.#stopFriendRequestsWatch?.();
+    this.#stopPreferences?.();
+    this.#stopRuntimeWatch?.();
+  }
+
   /** Перерисовывает список, когда runtime-флаг меняет состав пунктов. */
   #renderMenu(): void {
     this.#stopFriendRequestsWatch?.();

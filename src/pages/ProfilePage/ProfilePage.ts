@@ -1,3 +1,4 @@
+import { updateOfflinePost } from "../../modules/offlineFeed";
 import { uploadAttachments } from "../../modules/attachments";
 import { api, isSession } from "../../modules/api";
 import type {
@@ -349,7 +350,7 @@ export class ProfilePage {
   }
 
   /**
-   * Загружает аватарку. При лимите в 10 аватарок удаляет самую старую и пробует ещё раз.
+   * Загружает аватарку. При лимите в 10 аватарок с подтверждением удаляет самую старую и пробует ещё раз.
    * @param file Файл картинки.
    * @returns Ответ бэка на загрузку.
    */
@@ -360,7 +361,13 @@ export class ProfilePage {
     }
     const { data } = await api.avatars();
     const oldest = data?.avatars?.at(-1);
-    if (!oldest || (await api.deleteAvatar(oldest.uid)).status !== 204) {
+    if (!oldest || this.#isDestroyed) {return response;}
+    const confirmed = await confirmDialog({
+      message: "Достигнут лимит аватарок. Удалить самую старую? Если загрузка новой не удастся, вернуть удалённую фотографию не получится.",
+      confirm: "Удалить и загрузить",
+      cancel: "Отмена",
+    });
+    if (!confirmed || this.#isDestroyed || (await api.deleteAvatar(oldest.uid)).status !== 204) {
       return response;
     }
     return api.uploadAvatar(file);
@@ -418,6 +425,8 @@ export class ProfilePage {
         this.#profileEditor.setError(serverErrorMessage(response, "Не удалось удалить интерес."));
         return false;
       }
+      this.#interests = this.#interests.filter(item => item.uid !== uid);
+      this.#profileEditor.recordInterests(this.#interests);
     }
     for (const name of addInterests) {
       const response = await api.addProfileInterest(name);
@@ -428,24 +437,13 @@ export class ProfilePage {
         this.#goToLogin();
         return false;
       }
-      if (response.status !== 200 && response.status !== 201) {
+      if ((response.status !== 200 && response.status !== 201) || !response.data?.uid) {
         this.#profileEditor.setError(serverErrorMessage(response, "Не удалось добавить интерес."));
         return false;
       }
+      this.#interests.push(response.data);
+      this.#profileEditor.recordInterests(this.#interests);
     }
-    const response = await api.profileInterests((user.profile as Profile).uid);
-    if (this.#isDestroyed) {
-      return false;
-    }
-    if (response.status === 401) {
-      this.#goToLogin();
-      return false;
-    }
-    if (response.status !== 200 || !Array.isArray(response.data?.interests)) {
-      this.#profileEditor.setError(serverErrorMessage(response, "Не удалось обновить интересы."));
-      return false;
-    }
-    this.#interests = response.data.interests;
     this.#profileEditor.commitInterests(this.#interests);
     this.#renderCard(user.profile as Profile);
     return true;
@@ -533,6 +531,7 @@ export class ProfilePage {
       return;
     }
     if (post) {
+      updateOfflinePost(user.profile?.uid, post.uid, saved);
       this.#list.replace(saved);
     } else {
       this.#list.prepend(saved);
@@ -563,6 +562,7 @@ export class ProfilePage {
       this.#showError(response);
       return;
     }
+    updateOfflinePost(user.profile?.uid, post.uid);
     this.#list.remove(post.uid);
     this.#editor.close();
   }

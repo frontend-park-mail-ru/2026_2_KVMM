@@ -63,6 +63,29 @@ export function saveOfflineFeed(owner: string, posts: Post[], append: boolean): 
     savedAt: append && saved?.owner === owner ? saved.savedAt : Date.now(),
     posts: [...items.values()].slice(0, MAX_POSTS),
   };
+  writeSnapshot(snapshot);
+}
+
+/**
+ * Обновляет только уже сохранённую запись без продления срока снимка.
+ * @param owner UID текущего пользователя.
+ * @param uid UID изменённой публикации.
+ * @param post Сохранённая публикация, при удалении отсутствует.
+ */
+export function updateOfflinePost(owner: string | undefined, uid: string, post?: Post): void {
+  const snapshot = readSnapshot();
+  if (!owner || !snapshot || snapshot.owner !== owner) {return;}
+  const index = snapshot.posts.findIndex(item => item.uid === uid);
+  if (index < 0) {return;}
+  if (post) {
+    snapshot.posts[index].text = post.post_text ?? "";
+  } else {
+    snapshot.posts.splice(index, 1);
+  }
+  writeSnapshot(snapshot);
+}
+
+function writeSnapshot(snapshot: FeedSnapshot): void {
   try {
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
   } catch { /* Ошибка сохранения не прерывает загрузку ленты. */ }
@@ -70,11 +93,12 @@ export function saveOfflineFeed(owner: string, posts: Post[], append: boolean): 
 
 /**
  * Формирует экран чтения сохранённой ленты.
+ * @param owner UID пользователя, если сессия уже проверена.
  * @returns Разметка ленты или пустая строка, если сохранённых постов нет.
  */
-export function offlineFeedTemplate(): string {
+export function offlineFeedTemplate(owner?: string): string {
   const snapshot = readSnapshot();
-  if (!snapshot?.posts.length) {return "";}
+  if (!snapshot?.posts.length || (owner !== undefined && owner !== snapshot.owner)) {return "";}
   return `<section class="offline-feed" aria-labelledby="offline-feed-title">
     <header class="post">
       <h1 id="offline-feed-title">Сохранённая лента</h1>

@@ -7,7 +7,7 @@ import { PostList } from "../../components/PostList/PostList";
 import { mountSnowbank } from "../../modules/snow";
 import { postRuntime } from "../../modules/postRuntime";
 import { social } from "../../modules/social";
-import { saveOfflineFeed } from "../../modules/offlineFeed";
+import { offlineFeedTemplate, saveOfflineFeed } from "../../modules/offlineFeed";
 
 const MESSAGES = {
   loading: "Загружаем ленту",
@@ -59,6 +59,7 @@ export class FeedPage {
     };
     this.#list = new PostList(main, {
       load: (cursor, limit) => api.feed(cursor, limit),
+      offlineTemplate: () => user.profile ? offlineFeedTemplate(user.profile.uid) : "",
       onPageLoaded: (posts, cursor) => {
         const owner = user.profile?.uid;
         if (owner) {saveOfflineFeed(owner, posts, Boolean(cursor));}

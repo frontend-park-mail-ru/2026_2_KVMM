@@ -267,6 +267,18 @@ export class ProfileEditor {
   }
 
   /**
+   * Отмечает уже выполненные операции, сохраняя несохранённые изменения формы.
+   * @param interests Подтверждённые сервером интересы.
+   */
+  recordInterests(interests: ProfileInterest[]): void {
+    this.#initialInterests = [...interests];
+    for (const item of this.#interests) {
+      const saved = interests.find(interest => interest.name.toLowerCase() === item.name.toLowerCase());
+      if (item.isNew && saved) {Object.assign(item, saved, { isNew: false });}
+    }
+  }
+
+  /**
    * Делает сохранённый список интересов новой точкой отсчёта формы.
    * @param interests Список интересов, сохранённый на сервере.
    */

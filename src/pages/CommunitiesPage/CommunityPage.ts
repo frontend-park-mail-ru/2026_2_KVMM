@@ -1,3 +1,5 @@
+import { updateOfflinePost } from "../../modules/offlineFeed";
+import { user } from "../../modules/user";
 import { uploadAttachments } from "../../modules/attachments";
 import { escapeHtml } from "@nexly/utils";
 import type { RouteParams, Router } from "@nexly/router";
@@ -260,6 +262,7 @@ export class CommunityPage {
       this.#editor?.close();
     } else {
       if (post) {
+        updateOfflinePost(user.profile?.uid, post.uid, response.data);
         this.#posts?.replace(response.data);
       } else {
         this.#posts?.prepend(response.data);
@@ -290,6 +293,7 @@ export class CommunityPage {
     if (response.status === 401) {
       returnToLogin(this.#router);
     } else if (response.status === 204) {
+      updateOfflinePost(user.profile?.uid, post.uid);
       this.#posts?.remove(post.uid);
       this.#editor?.close();
     } else {

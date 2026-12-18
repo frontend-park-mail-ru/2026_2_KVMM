@@ -77,10 +77,18 @@ export class AppLayout {
         )),
       },
     ).render();
-    new Sidebar(
+    const sidebar = new Sidebar(
       layout.querySelector(".app-layout__aside") as HTMLElement,
       this.#section,
-    ).render();
+    );
+    sidebar.render();
+    const observer = new MutationObserver(() => {
+      if (layout.parentElement !== this.#parent) {
+        observer.disconnect();
+        sidebar.destroy();
+      }
+    });
+    observer.observe(this.#parent, { childList: true });
     this.#loadDiscovery(layout);
     return layout.querySelector(".app-layout__main") as HTMLElement;
   }
