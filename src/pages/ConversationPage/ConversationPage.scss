@@ -423,6 +423,7 @@
 }
 .conversation__stickers[hidden] { display: none; }
 .conversation__sticker-heading { display: flex; justify-content: space-between; gap: 12px; }
+.conversation__sticker-heading [data-installed="true"] { color: var(--color-error); }
 .conversation__sticker-pack + .conversation__sticker-pack { margin-top: 12px; }
 .conversation__sticker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
 .conversation__sticker-grid img, .conversation__sticker-cover { width: 64px; height: 64px; object-fit: contain; }

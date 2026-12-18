@@ -200,7 +200,7 @@
   small:not(:empty) {display:block;margin-top:8px;}
   h2 {margin:0;}
 
-  &__block {
+  &__destructive {
     background: var(--color-error);
     color: var(--color-page);
   }

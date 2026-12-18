@@ -210,7 +210,8 @@
   }
 }
 
-.onlineconf__button_danger {
+.onlineconf__button_danger,
+.sticker-admin__item [data-action="remove"] {
   border-color: #a92831;
   color: #a92831;
 }
