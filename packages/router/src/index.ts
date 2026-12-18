@@ -138,14 +138,18 @@ export class Router {
    */
   navigate(path: string, replace: boolean = false): void {
     const target = this.#resolve(path);
+    const changed = target !== currentURL();
 
     if (replace || target !== path) {
       window.history.replaceState(null, "", target);
-    } else if (target !== currentURL()) {
+    } else if (changed) {
       window.history.pushState(null, "", target);
     }
 
     this.#render(target);
+    if (changed) {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    }
   }
 
   /**

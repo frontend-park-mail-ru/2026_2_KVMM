@@ -121,7 +121,7 @@ export class FriendsPage {
       onAction,
     });
     this.#suggestions = new PeopleSection(main, {
-      title: "Возможно вы их знаете",
+      title: "Возможно, вы их знаете",
       actions: [{ name: "add", label: "Добавить", kind: "primary" }],
       load: async (cursor) => {
         const { status, data } = await api.suggestions(cursor);
@@ -141,10 +141,8 @@ export class FriendsPage {
     });
     this.#friends = new PeopleSection(main, {
       title: "Ваши друзья",
-      actions: [
-        { name: "write", label: "Написать", kind: "primary" },
-        { name: "remove", label: "Удалить", kind: "danger" },
-      ],
+      actions: [{ name: "write", label: "Написать", kind: "primary" }],
+      canRemoveFriend: true,
       load: async (cursor) => relationshipsPage(await api.friends(cursor)),
       onAction,
     });

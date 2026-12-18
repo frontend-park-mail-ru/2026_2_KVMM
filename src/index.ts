@@ -111,6 +111,16 @@ postRuntime.watch();
 social.watch();
 renderOfflineBanner(document.body);
 watchAvatars();
+document.addEventListener("play", ({ target }) => {
+  if (!(target instanceof HTMLVideoElement) || target.paused) {
+    return;
+  }
+  for (const video of document.querySelectorAll("video")) {
+    if (video !== target && !video.paused) {
+      video.pause();
+    }
+  }
+}, { capture: true });
 const scrollTopButton = document.createElement("button");
 scrollTopButton.className = "scroll-top";
 scrollTopButton.type = "button";

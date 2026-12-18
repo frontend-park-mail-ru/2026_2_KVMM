@@ -129,7 +129,7 @@
 @media (prefers-reduced-motion:no-preference) {
   .week__spark {animation:week-pop .35s ease;}
 }
-.no-motion *, .no-motion *::before, .no-motion *::after {
+.no-motion *, .no-motion :not(.app-layout__snow)::before, .no-motion :not(.app-layout__snow)::after {
   transition-duration:0s !important;
   animation:none !important;
   scroll-behavior:auto !important;
@@ -199,6 +199,11 @@
   a[download] {min-width:0;overflow-wrap:anywhere;}
   small:not(:empty) {display:block;margin-top:8px;}
   h2 {margin:0;}
+
+  &__block {
+    background: var(--color-error);
+    color: var(--color-page);
+  }
 }
 .safety textarea,.safety select,.week_activity textarea {
   color:var(--color-text);background:var(--color-field);font:inherit;
@@ -222,7 +227,6 @@
   input {accent-color:var(--color-primary);}
 }
 .conversation__header .more-social {margin-left:auto;}
-.conversation__message-meta {flex-wrap:wrap;align-items:center;}
 .conversation__quote:has(a) {white-space:normal;max-height:none;overflow-wrap:anywhere;}
 .conversation__quote a {text-decoration:underline;}
 .week__flame {display:inline-block;filter:grayscale(1);opacity:.55;}

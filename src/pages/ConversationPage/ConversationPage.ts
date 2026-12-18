@@ -58,15 +58,19 @@ function messageTemplate(message: ChatMessage, myUid: string, parent?: ChatMessa
     : `<p class="conversation__text">${escapeHtml(message.message_text)}</p>`;
   return `
     <li class="conversation__message${mine}" data-uid="${escapeHtml(message.uid)}">
-      ${message.reply_from || message.repost_from ? `
-        <blockquote class="conversation__quote">${escapeHtml(parent?.sticker ? "Стикер" : parent?.attachments?.length ? "Вложение" : parent?.message_text ?? "Исходное сообщение недоступно")}</blockquote>
-      ` : ""}
-      ${text}
-      ${attachmentsTemplate(message.attachments)}
-      ${message.sticker ? `<img class="conversation__sticker" src="${escapeHtml(message.sticker.image_url)}" alt="${escapeHtml(message.sticker.description || "Стикер")}" loading="lazy">` : ""}
-      ${post ? `<blockquote class="conversation__quote"><a data-link href="${post.community?"/communities/"+encodeURIComponent(post.community):"/profile/"+encodeURIComponent(post.profile ?? "")}">К автору публикации</a><p class="conversation__text">${escapeHtml(post.text)}</p>${attachmentsTemplate(post.files)}</blockquote>` : ""}
-      <div class="conversation__message-meta">
+      <div class="conversation__message-main">
+        <div class="conversation__message-content">
+          ${message.reply_from || message.repost_from ? `
+            <blockquote class="conversation__quote">${escapeHtml(parent?.sticker ? "Стикер" : parent?.attachments?.length ? "Вложение" : parent?.message_text ?? "Исходное сообщение недоступно")}</blockquote>
+          ` : ""}
+          ${text}
+          ${attachmentsTemplate(message.attachments)}
+          ${message.sticker ? `<img class="conversation__sticker" src="${escapeHtml(message.sticker.image_url)}" alt="${escapeHtml(message.sticker.description || "Стикер")}" loading="lazy">` : ""}
+          ${post ? `<blockquote class="conversation__quote"><a data-link href="${post.community?"/communities/"+encodeURIComponent(post.community):"/profile/"+encodeURIComponent(post.profile ?? "")}">К автору публикации</a><p class="conversation__text">${escapeHtml(post.text)}</p>${attachmentsTemplate(post.files)}</blockquote>` : ""}
+        </div>
         ${actions(message.author_uid,saved?"note":"message",message.uid,saved && !post && !message.repost_from ? message.message_text??"" : "")}
+      </div>
+      <div class="conversation__message-meta">
         ${message.message_text !== null || hasContent ? '<button class="conversation__reply" type="button" data-action="reply">Ответить</button>' : ""}
         <time class="conversation__date" datetime="${escapeHtml(message.created_at)}">${formatDate(message.created_at)}</time>
       </div>

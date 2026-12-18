@@ -122,7 +122,7 @@ export class ChatsPage {
     );
 
     this.#suggestions = new PeopleSection(main, {
-      title: "Возможно вы их знаете",
+      title: "Возможно, вы их знаете",
       actions: [{ name: "write", label: "Написать", kind: "primary" }],
       load: async (cursor) => {
         const { status, data } = await api.suggestions(cursor);

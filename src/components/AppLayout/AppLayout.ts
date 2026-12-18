@@ -11,9 +11,11 @@ import type { SidebarSection } from "../Sidebar/Sidebar";
 
 /**
  * Разметка каркаса: место под шапку, меню и основную колонку.
+ * @param section Активный раздел меню.
  * @returns Разметка каркаса.
  */
-function template(): string {
+function template(section: SidebarSection | null): string {
+  const discoveryClass = section === "feed" ? "app-layout__discovery app-layout__discovery_feed" : "app-layout__discovery";
   return `
     <div class="app-layout">
       <div class="app-layout__snow" aria-hidden="true"></div>
@@ -21,7 +23,7 @@ function template(): string {
       <div class="app-layout__body">
         <div class="app-layout__aside"></div>
         <main class="app-layout__main"></main>
-        <aside class="app-layout__discovery" aria-label="Популярное в Nexly">
+        <aside class="${discoveryClass}" aria-label="Популярное в Nexly">
           <section class="app-layout__discovery-card">
             <h2>Популярные авторы</h2>
             <p role="status">Загружаем…</p>
@@ -64,7 +66,7 @@ export class AppLayout {
    * @returns Колонка, в которую страница выводит своё содержимое.
    */
   render(): HTMLElement {
-    this.#parent.insertAdjacentHTML("beforeend", template());
+    this.#parent.insertAdjacentHTML("beforeend", template(this.#section));
     const layout = this.#parent.lastElementChild as HTMLElement;
     new Header(
       layout.querySelector(".app-layout__header") as HTMLElement,

@@ -6,6 +6,7 @@ import { AppLayout } from "../../components/AppLayout/AppLayout";
 import { PostList } from "../../components/PostList/PostList";
 import { mountSnowbank } from "../../modules/snow";
 import { postRuntime } from "../../modules/postRuntime";
+import { social } from "../../modules/social";
 import { saveOfflineFeed } from "../../modules/offlineFeed";
 
 const MESSAGES = {
@@ -24,7 +25,7 @@ export class FeedPage {
   #router: Router;
   #list: PostList | null = null;
   #stopSnow?: () => void;
-  #stopRuntimeWatch?: () => void;
+  #stopSnowWatch?: () => void;
 
   /**
    * @param parent Контейнер страницы.
@@ -40,8 +41,15 @@ export class FeedPage {
    */
   render(): void {
     const main = new AppLayout(this.#parent, this.#router, "feed").render();
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const { deviceMemory, connection } = navigator as Navigator & {
+      deviceMemory?: number;
+      connection?: EventTarget & { readonly saveData?: boolean };
+    };
+    const enoughResources = (navigator.hardwareConcurrency || 2) >= 4 && (deviceMemory ?? 4) >= 4;
     const syncSnowbank = (): void => {
-      if (postRuntime.snowEnabled) {
+      if (postRuntime.snowEnabled && social.settings?.general.animations_enabled !== false &&
+          enoughResources && !reducedMotion.matches && !connection?.saveData) {
         this.#stopSnow ??= mountSnowbank(main);
       } else {
         this.#stopSnow?.();
@@ -65,8 +73,14 @@ export class FeedPage {
     });
     this.#list.render();
     this.#stopWeekly = mountWeekly(this.#parent.querySelector(".app-layout__discovery")!, "feed");
-    syncSnowbank();
-    this.#stopRuntimeWatch = postRuntime.onChange(syncSnowbank);
+    const stopSettingsWatch = social.subscribe(syncSnowbank);
+    reducedMotion.addEventListener("change", syncSnowbank);
+    connection?.addEventListener("change", syncSnowbank);
+    this.#stopSnowWatch = () => {
+      stopSettingsWatch();
+      reducedMotion.removeEventListener("change", syncSnowbank);
+      connection?.removeEventListener("change", syncSnowbank);
+    };
   }
 
   /**
@@ -75,7 +89,7 @@ export class FeedPage {
   destroy(): void {
     this.#stopWeekly?.();
     this.#list?.destroy();
-    this.#stopRuntimeWatch?.();
+    this.#stopSnowWatch?.();
     this.#stopSnow?.();
   }
 }

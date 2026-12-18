@@ -9,8 +9,9 @@ import { escapeHtml } from "@nexly/utils";
  * Подключает постраничный публичный список подписчиков сообщества.
  * @param panel Раскрывающийся блок списка.
  * @param communityUID UUID сообщества.
+ * @returns Обновление списка после изменения подписки.
  */
-export function bindCommunitySubscribers(panel: HTMLDetailsElement, communityUID: string): void {
+export function bindCommunitySubscribers(panel: HTMLDetailsElement, communityUID: string): () => void {
   panel.insertAdjacentHTML("beforeend", `
     <p class="community__subscriber-status" role="status"></p>
     <ul class="community__subscriber-list"></ul>
@@ -23,6 +24,7 @@ export function bindCommunitySubscribers(panel: HTMLDetailsElement, communityUID
   const seenCursors = new Set<string>();
   let loaded = false;
   let loading = false;
+  let version = 0;
 
   const render = (profile: ShortProfile): string => {
     const name = displayName(profile);
@@ -34,18 +36,21 @@ export function bindCommunitySubscribers(panel: HTMLDetailsElement, communityUID
     </li>`;
   };
 
-  const load = async (): Promise<void> => {
-    if (loading) {
+  const load = async (reset = false): Promise<void> => {
+    if (loading && !reset) {
       return;
     }
+    const requestVersion = ++version;
     loading = true;
     more.hidden = true;
-    status.textContent = "Загружаем подписчиков…";
+    if (!list.children.length) {
+      status.textContent = "Загружаем подписчиков…";
+    }
     const response = await api.communitySubscribers(communityUID, cursor);
-    loading = false;
-    if (!panel.isConnected) {
+    if (!panel.isConnected || requestVersion !== version) {
       return;
     }
+    loading = false;
     if (response.status !== 200 || !response.data) {
       status.textContent = serverErrorMessage(response, "Не удалось загрузить подписчиков.");
       more.textContent = "Повторить загрузку";
@@ -53,7 +58,11 @@ export function bindCommunitySubscribers(panel: HTMLDetailsElement, communityUID
       return;
     }
     const { profiles, has_more: hasMore, next_cursor: nextCursor } = response.data;
+    if (reset) {
+      list.replaceChildren();
+    }
     list.insertAdjacentHTML("beforeend", profiles.map(render).join(""));
+    loaded = true;
     seenCursors.add(cursor);
     cursor = hasMore && nextCursor && !seenCursors.has(nextCursor) ? nextCursor : "";
     status.textContent = list.children.length ? "" : "Подписчиков пока нет.";
@@ -63,9 +72,19 @@ export function bindCommunitySubscribers(panel: HTMLDetailsElement, communityUID
 
   panel.addEventListener("toggle", () => {
     if (panel.open && !loaded) {
-      loaded = true;
-      void load();
+      void load(true);
     }
   });
-  more.addEventListener("click", () => void load());
+  more.addEventListener("click", () => void load(!loaded));
+
+  return () => {
+    version++;
+    cursor = "";
+    seenCursors.clear();
+    loaded = false;
+    loading = false;
+    if (panel.open) {
+      void load(true);
+    }
+  };
 }

@@ -29,6 +29,7 @@ export interface PeoplePage {
 export interface PeopleSectionConfig {
   title: string;
   actions: PersonAction[];
+  canRemoveFriend?: boolean;
   emptyMessage?: string;
   load: (cursor: string) => Promise<ApiResult<PeoplePage>>;
   onAction?: (action: string, person: ShortProfile) => void;
@@ -56,12 +57,12 @@ function template(title: string): string {
 /**
  * Строка человека: ссылка на его страницу с аватаркой и именем и кнопки действий справа.
  * @param person Короткий профиль.
- * @param actions Кнопки строки.
+ * @param config Настройки кнопок и меню строки.
  * @returns Разметка строки.
  */
-function itemTemplate(person: ShortProfile, actions: PersonAction[]): string {
+function itemTemplate(person: ShortProfile, config: PeopleSectionConfig): string {
   const name = displayName(person);
-  const buttons = actions
+  const buttons = config.actions
     .map(
       ({ name: action, label, kind }) =>
         `<button class="people__button people__button_${kind}" type="button" data-action="${action}">${escapeHtml(label)}</button>`,
@@ -73,7 +74,7 @@ function itemTemplate(person: ShortProfile, actions: PersonAction[]): string {
         ${avatarTemplate("people", name, person.avatar_url ?? person.avatar_urls ?? "")}
         <span class="people__name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
       </a>
-      <span class="people__actions">${personMenu(person.uid)}${buttons}</span>
+      <span class="people__actions">${personMenu(person.uid, config.canRemoveFriend ? "friend" : "profile")}${buttons}</span>
     </li>
   `;
 }
@@ -134,6 +135,13 @@ export class PeopleSection {
       const person = uid ? this.#people.get(uid) : undefined;
       if (button && person) {
         this.#config.onAction?.(button.dataset.action ?? "", person);
+      }
+    });
+    this.#list.addEventListener("remove-friend", (event) => {
+      const uid = (event.target as Element).closest<HTMLElement>("[data-uid]")?.dataset.uid;
+      const person = uid ? this.#people.get(uid) : undefined;
+      if (person && this.#config.canRemoveFriend) {
+        this.#config.onAction?.("remove", person);
       }
     });
   }
@@ -287,7 +295,7 @@ export class PeopleSection {
     });
     this.#list.insertAdjacentHTML(
       position,
-      itemTemplate(person, this.#config.actions),
+      itemTemplate(person, this.#config),
     );
   }
 

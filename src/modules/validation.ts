@@ -25,6 +25,7 @@ const MESSAGES = {
   passwordStrength: "Пароль должен содержать хотя бы одну букву и одну цифру",
   passwordMismatch: "Пароли не совпадают",
   birthdayTooYoung: "Регистрация доступна с 14 лет",
+  birthdayTooOld: "Проверьте дату рождения: возраст должен быть не больше 120 лет",
   birthdayInvalid: "Проверьте дату рождения",
   consent: "Подтвердите согласие на обработку персональных данных",
   bio: "Рассказ о себе должен быть не длиннее 256 символов",
@@ -333,8 +334,11 @@ export function validateBirthday(
     return MESSAGES.birthdayInvalid;
   }
   const age = ageOn(birth, today);
-  if (age < 0 || age > AGE.max) {
+  if (age < 0) {
     return MESSAGES.birthdayInvalid;
+  }
+  if (age > AGE.max) {
+    return MESSAGES.birthdayTooOld;
   }
   return age < AGE.min ? MESSAGES.birthdayTooYoung : "";
 }

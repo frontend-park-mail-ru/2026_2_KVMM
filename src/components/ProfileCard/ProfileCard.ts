@@ -23,9 +23,8 @@ export interface ProfileCardData {
   email?: string;
   phone_number?: string;
   interests?: ProfileInterest[];
-  /** Место для действий: у владельца — иконка сверху, у другого профиля — отдельная строка. */
-  actionPlacement?: "header" | "below";
-  actions: string;
+  headerActions?: string;
+  actions?: string;
 }
 
 const LOADING_NAME = "Загружаем имя";
@@ -79,7 +78,7 @@ function interestsTemplate(data: ProfileCardData): string {
  * @returns Разметка карточки, данные с бэка экранированы.
  */
 export function profileCardTemplate(data: ProfileCardData): string {
-  const { name, avatarPath, actions } = data;
+  const { name, avatarPath, headerActions, actions } = data;
   const facts = [
     [cityIcon, "Город", data.city],
     [educationIcon, "Образование", data.education],
@@ -107,9 +106,9 @@ export function profileCardTemplate(data: ProfileCardData): string {
             ${contacts.map(([icon, label, value]) => `<span title="${label}"><i class="profile-symbol" style="--symbol:url(${icon})" aria-hidden="true"></i>${escapeHtml(value ?? "")}</span>`).join("")}
           </div>
         </div>
-        ${actions && data.actionPlacement === "header" ? `<div class="profile-card__actions profile-card__actions_header">${actions}</div>` : ""}
+        ${headerActions ? `<div class="profile-card__actions profile-card__actions_header">${headerActions}</div>` : ""}
       </div>
-      ${actions && data.actionPlacement !== "header" ? `<div class="profile-card__actions profile-card__actions_below">${actions}</div>` : ""}
+      ${actions ? `<div class="profile-card__actions profile-card__actions_below">${actions}</div>` : ""}
       ${detailsTemplate(data)}
       ${interestsTemplate(data)}
     </section>

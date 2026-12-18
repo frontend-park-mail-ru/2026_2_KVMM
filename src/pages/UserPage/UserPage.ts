@@ -160,14 +160,14 @@ export class UserPage {
   #renderCard(): void {
     const buttons =
       WRITE_BUTTON + (this.#relation ? ACTIONS[this.#relation] : "");
-    const error = `<p class="profile-card__error" role="alert">${escapeHtml(this.#error)}</p>`;
+    const error = this.#error ? `<p class="profile-card__error" role="alert">${escapeHtml(this.#error)}</p>` : "";
     this.#card = replaceProfileCard(this.#card, {
       name: this.#name,
       avatarPath: this.#avatarPath,
       interests: this.#interests,
       ...this.#details,
-      actionPlacement: "below",
-      actions: this.#isMissing ? "" : (this.#limited ? "" : buttons) + actions(this.#profileUid) + error,
+      headerActions: this.#isMissing ? "" : actions(this.#profileUid),
+      actions: this.#isMissing ? "" : (this.#limited ? "" : buttons) + error,
     });
   }
 

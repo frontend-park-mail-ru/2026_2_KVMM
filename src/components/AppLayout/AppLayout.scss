@@ -30,6 +30,10 @@
     display: grid;
     gap: 12px;
     min-width: 0;
+
+    &_feed {
+      position: static;
+    }
   }
 
   &__discovery-card {

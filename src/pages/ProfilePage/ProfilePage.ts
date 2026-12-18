@@ -65,8 +65,7 @@ function cardData(
     education: profile.education,
     workplace: profile.workplace,
     interests,
-    actionPlacement: "header",
-    actions: EDIT_BUTTON,
+    headerActions: EDIT_BUTTON,
   };
 }
 

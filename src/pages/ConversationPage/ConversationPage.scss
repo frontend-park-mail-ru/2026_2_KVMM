@@ -187,6 +187,20 @@
     }
   }
 
+  &__message-main {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  &__message-content {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
   &__text {
     margin: 0;
     color: var(--color-text);
@@ -201,7 +215,7 @@
   }
 
   &__date {
-    align-self: flex-end;
+    margin-left: auto;
     color: var(--color-text-secondary);
     font: var(--font-caption);
   }
@@ -209,7 +223,6 @@
   &__message-meta {
     display: flex;
     flex-wrap: wrap;
-    justify-content: space-between;
     align-items: center;
     gap: 6px;
   }

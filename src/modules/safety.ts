@@ -4,7 +4,7 @@ import { user } from "./user";
 import { openChat } from "./chats";
 import { social } from "./social";
 
-type Target = "profile"|"post"|"message"|"note";
+type Target = "profile"|"post"|"message"|"note"|"friend";
 export const actions = (peer: string | undefined, target: Target = "profile", id = peer, text = ""): string => {
   if (!id || !user.profile || (peer === user.profile.uid && target === "profile")) {return "";}
   return `<button type="button" class="more-social" aria-label="Другие действия" aria-haspopup="dialog"
@@ -23,6 +23,7 @@ function showActions(btn: HTMLButtonElement): void {
   dialog.innerHTML=`<form>
     ${target==="message" ? option("forward","Переслать в Избранное") : ""}
     ${target==="note" ? (text ? option("edit","Изменить текст") : "")+option("delete","Удалить сообщение") : ""}
+    ${target === "friend" ? option("remove-friend", "Удалить из друзей") : ""}
     ${other ? blocked ? option("unblock","Разблокировать") : option("block","Заблокировать пользователя") : ""}
     ${cancel}</form><small role="alert"></small>`;
   if (target === "post") {
@@ -50,13 +51,19 @@ function showActions(btn: HTMLButtonElement): void {
     const value=(e.target as HTMLElement).closest("button")?.dataset.option;
     if(!value){return;}
     if(value==="close"){dialog.close();return;}
+    if (value === "remove-friend") {
+      dialog.close();
+      btn.dispatchEvent(new Event("remove-friend", { bubbles: true }));
+      return;
+    }
     action=value;
     const label: Record<string,string>={block:"Заблокировать",unblock:"Разблокировать",delete:"Удалить",edit:"Сохранить"};
     if(value==="forward"){form.requestSubmit();return;}
     const body = value==="edit" ? `<label>Текст сообщения<textarea name="details" maxlength="256" required>${esc(text ?? "")}</textarea></label>` :
       value==="delete" ? "Удалить сообщение из Избранного?" :
       value==="block" ? "Дружба и знакомство завершатся. История переписки сохранится." : "Разрешить общение согласно настройкам приватности?";
-    form.innerHTML=`${body}<button class="button button_primary" type="submit">${label[action]}</button>${cancel}`;
+    const confirmClass = value === "block" ? "safety__block" : "button_primary";
+    form.innerHTML=`${body}<button class="button ${confirmClass}" type="submit">${label[action]}</button>${cancel}`;
     form.querySelector("textarea,button")?.scrollIntoView({block:"nearest"});
   };
   form.onsubmit=async e=>{

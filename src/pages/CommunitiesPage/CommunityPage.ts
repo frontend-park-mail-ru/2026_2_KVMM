@@ -44,8 +44,8 @@ function communityTemplate(community: CommunityDetails): string {
         ${communityAvatar(community)}
         <div class="community__info">
           <h1 class="community__name">${escapeHtml(name)}</h1>
-          <p class="community__meta">Подписчики ${formatCount.format(count)}</p>
-          <p class="community__meta">${subscribed ? "Вы подписаны" : "Вы не подписаны"}</p>
+          <p class="community__meta">Подписчики <span data-subscriber-count>${formatCount.format(count)}</span></p>
+          <p class="community__meta" data-subscription-status>${subscribed ? "Вы подписаны" : "Вы не подписаны"}</p>
           <div class="community__actions">${subscription}${edit}${remove}</div>
         </div>
       </div>
@@ -56,7 +56,7 @@ function communityTemplate(community: CommunityDetails): string {
     <details class="community__subscribers"><summary>Подписчики</summary></details>
     ${community.can_delete ? '<details class="community__members"><summary>Управление администраторами</summary></details>' : ""}
     ${community.can_moderate_posts ? '<details class="community__suggestions"><summary>Предложенные посты</summary></details>' : ""}
-    ${subscribed && !community.can_moderate_posts ? '<p class="community__meta community__suggestion-status" role="status"></p>' : ""}
+    ${!community.can_moderate_posts ? '<p class="community__meta community__suggestion-status" role="status"></p>' : ""}
   `;
 }
 
@@ -128,11 +128,23 @@ export class CommunityPage {
       deleteButton.addEventListener("click", () => void this.#delete(data, deleteButton, error));
     }
     const subscription = main.querySelector<HTMLButtonElement>('[data-action="subscription"]');
-    subscription?.addEventListener("click", () => void this.#subscribe(data, subscription, error));
-    const subscribers = main.querySelector<HTMLDetailsElement>(".community__subscribers");
-    if (subscribers) {
-      bindCommunitySubscribers(subscribers, data.uid);
-    }
+    const subscribers = main.querySelector<HTMLDetailsElement>(".community__subscribers")!;
+    const refreshSubscribers = bindCommunitySubscribers(subscribers, data.uid);
+    subscription?.addEventListener("click", async () => {
+      if (!await this.#subscribe(data, subscription, error)) {
+        return;
+      }
+      subscription.textContent = data.is_subscribed ? "Отписаться" : "Подписаться";
+      main.querySelector("[data-subscription-status]")!.textContent = data.is_subscribed ? "Вы подписаны" : "Вы не подписаны";
+      main.querySelector("[data-subscriber-count]")!.textContent = formatCount.format(data.subscribers_count);
+      if (!data.can_moderate_posts) {
+        this.#editor?.hide(!data.is_subscribed);
+        if (!data.is_subscribed && this.#suggestionStatus) {
+          this.#suggestionStatus.textContent = "";
+        }
+      }
+      refreshSubscribers();
+    });
     const members = main.querySelector<HTMLDetailsElement>(".community__members");
     if (members) {
       bindCommunityMembers(members, data, () => returnToLogin(this.#router));
@@ -143,8 +155,8 @@ export class CommunityPage {
       bindCommunitySuggestions(suggestions, data.uid, (post) => this.#posts?.prepend(post), () => returnToLogin(this.#router));
     }
     const canModeratePosts = data.can_moderate_posts === true;
-    const canSuggest = data.is_subscribed && !canModeratePosts;
-    if (canModeratePosts || canSuggest) {
+    const canSuggest = !canModeratePosts;
+    if (canModeratePosts || subscription) {
       this.#suggestionStatus = main.querySelector<HTMLElement>(".community__suggestion-status") ?? undefined;
       this.#editor = new PostEditor(main, {
         onSubmit: (text, post, files) => void this.#savePost(text, post, canSuggest, files),
@@ -153,6 +165,7 @@ export class CommunityPage {
         submitLabel: canSuggest ? "Отправить на модерацию" : undefined,
       });
       this.#editor.render();
+      this.#editor.hide(canSuggest && !data.is_subscribed);
     }
     this.#posts = new PostList(main, {
       load: (cursor, limit) => api.communityPosts(data.uid, cursor, limit),
@@ -189,24 +202,26 @@ export class CommunityPage {
     panel.hidden = false;
   }
 
-  async #subscribe(community: CommunityDetails, button: HTMLButtonElement, error: HTMLElement): Promise<void> {
+  async #subscribe(community: CommunityDetails, button: HTMLButtonElement, error: HTMLElement): Promise<boolean> {
     const subscribe = !community.is_subscribed;
     button.disabled = true;
     error.textContent = "";
     const response = await api.setCommunitySubscription(community.uid, subscribe);
     if (this.#destroyed) {
-      return;
+      return false;
     }
     button.disabled = false;
     if (response.status === 401) {
       returnToLogin(this.#router);
-      return;
+      return false;
     }
     if (response.status !== 204) {
       error.textContent = serverErrorMessage(response, "Не удалось изменить подписку.");
-      return;
+      return false;
     }
-    this.#router.navigate(communityPath(community.uid), true);
+    community.is_subscribed = subscribe;
+    community.subscribers_count = Math.max(0, community.subscribers_count + (subscribe ? 1 : -1));
+    return true;
   }
 
   async #savePost(text: string, post: Post | null, suggest: boolean, files: File[]): Promise<void> {

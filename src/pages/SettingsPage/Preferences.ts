@@ -71,9 +71,9 @@ function form(group: Group, title: string, note = ""): string {
     ${group === "privacy" ? `<div class="settings__actions"><button class="button button_outline" data-view="public">Как видят другие</button>
     <button class="button button_outline" data-view="friend">Как видят друзья</button></div><div data-preview></div>
       <h3>Заблокированные пользователи</h3>
-      ${social.settings!.blocks.map(b => `<div class="week__pair">
+      ${social.settings!.blocks.map(b => `<div class="settings__blocked-user">
         ${avatarTemplate("week",b.nickname,b.avatar_url ?? "")}<span>@${esc(b.nickname)}</span>
-        <button type="button" class="button button_outline" data-unblock="${esc(b.uid)}">Разблокировать</button></div>`).join("") || "<p>У вас нет заблокированных пользователей</p>"}` : ""}
+        <button type="button" class="settings__unblock" data-unblock="${esc(b.uid)}" aria-label="Разблокировать @${esc(b.nickname)}" title="Разблокировать">×</button></div>`).join("") || "<p>У вас нет заблокированных пользователей</p>"}` : ""}
     ${group === "matching" ? '<a href="/friends" data-link class="button button_primary">К знакомствам</a>' : ""}
   </details>`;
 }
