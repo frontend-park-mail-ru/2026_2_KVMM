@@ -18,7 +18,12 @@ function showActions(btn: HTMLButtonElement): void {
   const blocked = social.settings?.blocks.some(b=>b.uid===peer);
   const dialog = document.createElement("dialog");
   dialog.className="safety";
-  const option = (action:string,label:string) => `<button type="button" class="button button_outline" data-option="${action}">${label}</button>`;
+  const option = (action: string, label: string) => {
+    const style = action === "delete" || action === "remove-friend" || action === "block"
+      ? "button_danger"
+      : "button_outline";
+    return `<button type="button" class="button ${style}" data-option="${action}">${label}</button>`;
+  };
   const cancel = option("close","Отмена");
   dialog.innerHTML=`<form>
     ${target==="message" ? option("forward","Переслать в Избранное") + (peer === user.profile?.uid ? (text ? option("edit","Изменить текст") : "") + option("delete","Удалить сообщение") : "") : ""}
@@ -62,7 +67,7 @@ function showActions(btn: HTMLButtonElement): void {
     const body = value==="edit" ? `<label>Текст сообщения<textarea name="details" maxlength="256" required>${esc(text ?? "")}</textarea></label>` :
       value==="delete" ? (target === "note" ? "Удалить сообщение из Избранного?" : "Удалить сообщение у всех участников чата?") :
       value==="block" ? "Дружба и знакомство завершатся. История переписки сохранится." : "Разрешить общение согласно настройкам приватности?";
-    const confirmClass = value === "block" ? "safety__block" : "button_primary";
+    const confirmClass = value === "block" || value === "delete" ? "safety__destructive" : "button_primary";
     form.innerHTML=`${body}<button class="button ${confirmClass}" type="submit">${label[action]}</button>${cancel}`;
     form.querySelector("textarea,button")?.scrollIntoView({block:"nearest"});
   };

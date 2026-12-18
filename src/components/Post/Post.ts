@@ -10,6 +10,7 @@ import { user } from "../../modules/user";
 import { postRuntime } from "../../modules/postRuntime";
 import { people } from "../../modules/people";
 import { avatarTemplate } from "../../modules/avatar";
+import { displayName } from "../../modules/profileName";
 import { serverErrorMessage } from "../../modules/errors";
 import { confirmDialog } from "../Dialog/Dialog";
 
@@ -368,7 +369,7 @@ export class Post {
     const list = section.querySelector<HTMLElement>(".post__comments-list")!;
     list.innerHTML = this.#comments.map((comment) => {
       const author = comment.author;
-      const name = [author.surname, author.profile_name].filter(Boolean).join(" ") || author.nickname;
+      const name = displayName(author);
       const link = author.uid ? `/profile/${encodeURIComponent(author.uid)}` : "";
       const authorText = escapeHtml(name);
       return `<article class="post__comment"><p class="post__comment-author">${link ? `<a href="${link}" data-link>${authorText}</a>` : authorText}${actions(author.uid)}</p><p class="post__comment-text">${escapeHtml(comment.text)}</p>${attachmentsTemplate(comment.attachments)}<time class="post__date" datetime="${escapeHtml(comment.created_at)}">${formatDate(comment.created_at)}</time></article>`;
