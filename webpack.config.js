@@ -6,6 +6,7 @@ const path = require('node:path');
 const HtmlWebpackPlugin = require('html-webpack-plugin');
 const MiniCssExtractPlugin = require('mini-css-extract-plugin');
 const CssMinimizerPlugin = require('css-minimizer-webpack-plugin');
+const MinimizerPlugin = require('minimizer-webpack-plugin');
 const { DefinePlugin } = require('webpack');
 const { registerOnlineConfMock } = require('./server/dev/onlineconfMock');
 
@@ -53,7 +54,7 @@ class ServiceWorkerManifestPlugin {
         const { Compilation, sources } = compiler.webpack;
         compiler.hooks.thisCompilation.tap('ServiceWorkerManifest', (compilation) => {
             compilation.hooks.processAssets.tap(
-                { name: 'ServiceWorkerManifest', stage: Compilation.PROCESS_ASSETS_STAGE_SUMMARIZE },
+                { name: 'ServiceWorkerManifest', stage: Compilation.PROCESS_ASSETS_STAGE_REPORT },
                 (assets) => {
                     if (!assets[SW_FILE]) {
                         return;
@@ -154,6 +155,21 @@ module.exports = (env, argv) => {
                 '...',
                 new CssMinimizerPlugin({
                     minimizerOptions: { preset: ['default', { minifyGradients: false }] },
+                }),
+                new MinimizerPlugin({
+                    test: /\.(png|jpe?g)$/i,
+                    minify: MinimizerPlugin.napiRsImageMinify,
+                }),
+                new MinimizerPlugin({
+                    test: /\.svg$/i,
+                    minify: {
+                        implementation: MinimizerPlugin.svgoMinify,
+                        options: {
+                            encodeOptions: {
+                                plugins: [{ name: 'preset-default', params: { overrides: { cleanupIds: false } } }],
+                            },
+                        },
+                    },
                 }),
             ],
         },
