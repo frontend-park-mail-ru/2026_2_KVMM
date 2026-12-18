@@ -1,4 +1,4 @@
-import { escapeHtml, nextOffset } from "@nexly/utils";
+import { escapeHtml, nextCursor } from "@nexly/utils";
 import type { Router } from "@nexly/router";
 import { AppLayout } from "../../components/AppLayout/AppLayout";
 import { api } from "../../modules/api";
@@ -11,7 +11,7 @@ const PAGE_SIZE = 10;
 interface CommunityListConfig {
   title: string;
   empty: string;
-  load: (offset: number, limit: number) => Promise<ApiResult<CommunitiesResponse>>;
+  load: (cursor: string, limit: number) => Promise<ApiResult<CommunitiesResponse>>;
   subscriptions?: () => Promise<ApiResult<CommunitiesResponse>>;
 }
 
@@ -37,20 +37,22 @@ function rowTemplate(community: Community, showSubscribe: boolean): string {
   `;
 }
 
-/** Список сообществ с подгрузкой по смещению. */
+/** Список сообществ с подгрузкой по UUID-курсору. */
 class CommunityList {
   #config: CommunityListConfig;
   #onUnauthorized: () => void;
-  #onSubscribed?: () => void;
+  #onSubscribed?: (community: Community) => void;
   #list: HTMLUListElement;
   #status: HTMLElement;
   #more: HTMLButtonElement;
-  #offset = 0;
-  #loadedUids = new Set<string>();
+  #cursor = "";
+  #seenCursors = new Set<string>();
+  #communities = new Map<string, Community>();
+  #subscribedUids = new Set<string>();
   #loading = false;
   #destroyed = false;
 
-  constructor(parent: HTMLElement, config: CommunityListConfig, onUnauthorized: () => void, onSubscribed?: () => void) {
+  constructor(parent: HTMLElement, config: CommunityListConfig, onUnauthorized: () => void, onSubscribed?: (community: Community) => void) {
     this.#config = config;
     this.#onUnauthorized = onUnauthorized;
     this.#onSubscribed = onSubscribed;
@@ -84,7 +86,7 @@ class CommunityList {
     this.#status.textContent = "Загружаем сообщества…";
     this.#more.disabled = true;
     const [{ status, data }, subscriptions] = await Promise.all([
-      this.#config.load(this.#offset, PAGE_SIZE),
+      this.#config.load(this.#cursor, PAGE_SIZE),
       this.#config.subscriptions?.(),
     ]);
     this.#loading = false;
@@ -107,18 +109,16 @@ class CommunityList {
     const canCheckSubscription = subscriptions?.status === 200 && subscriptions.data?.has_more === false;
     const subscribedUids = new Set(subscriptions?.data?.communities?.map(({ uid }) => uid));
     for (const community of data.communities) {
-      if (!this.#loadedUids.has(community.uid)) {
-        this.#loadedUids.add(community.uid);
-        rows.push(rowTemplate(community, canCheckSubscription && !subscribedUids.has(community.uid)));
+      if (!this.#communities.has(community.uid)) {
+        this.#communities.set(community.uid, community);
+        rows.push(rowTemplate(community, canCheckSubscription && !subscribedUids.has(community.uid) && !this.#subscribedUids.has(community.uid)));
       }
     }
     this.#list.insertAdjacentHTML("beforeend", rows.join(""));
-    const next = nextOffset(this.#offset, {
-      has_more: data.has_more,
-      next_cursor: data.offset + data.limit,
-    });
-    this.#offset = next.cursor;
-    this.#status.textContent = this.#loadedUids.size ? "" : this.#config.empty;
+    this.#seenCursors.add(this.#cursor);
+    const next = nextCursor(this.#cursor, data, this.#seenCursors);
+    this.#cursor = next.cursor;
+    this.#status.textContent = this.#communities.size ? "" : this.#config.empty;
     this.#more.textContent = "Смотреть ещё";
     this.#more.hidden = !next.hasMore;
   }
@@ -128,7 +128,26 @@ class CommunityList {
     this.#destroyed = true;
   }
 
+  /**
+   * Обновляет строку после подписки в любой секции каталога.
+   * @param community Сообщество, на которое подписались.
+   * @param showInSubscriptions Добавить строку в список подписок.
+   */
+  markSubscribed(community: Community, showInSubscriptions = false): void {
+    this.#subscribedUids.add(community.uid);
+    this.#list.querySelector(`[data-subscribe="${CSS.escape(community.uid)}"]`)?.remove();
+    if (showInSubscriptions && !this.#communities.has(community.uid)) {
+      this.#communities.set(community.uid, community);
+      this.#list.insertAdjacentHTML("afterbegin", rowTemplate(community, false));
+      this.#status.textContent = "";
+    }
+  }
+
   async #subscribe(button: HTMLButtonElement, uid: string): Promise<void> {
+    const community = this.#communities.get(uid);
+    if (!community || this.#subscribedUids.has(uid)) {
+      return;
+    }
     button.disabled = true;
     this.#status.textContent = "";
     const response = await api.setCommunitySubscription(uid, true);
@@ -137,7 +156,7 @@ class CommunityList {
     }
     button.disabled = false;
     if (response.status === 204) {
-      this.#onSubscribed?.();
+      this.#onSubscribed?.(community);
     } else if (response.status === 401) {
       this.#onUnauthorized();
     } else {
@@ -165,20 +184,25 @@ export class CommunitiesPage {
   render(): void {
     const main = new AppLayout(this.#parent, this.#router, "communities").render();
     main.insertAdjacentHTML("beforeend", `
-      <a class="button button_outline communities__create" href="/communities/create" data-link>Создать сообщество</a>
+      <a class="button button_secondary communities__create" href="/communities/create" data-link>Создать сообщество</a>
     `);
     const onUnauthorized = () => returnToLogin(this.#router);
     let firstSubscriptions: Promise<ApiResult<CommunitiesResponse>> | undefined;
-    const loadSubscriptions = (offset = 0, limit = PAGE_SIZE) => {
-      if (offset) {
-        return api.communitySubscriptions(offset, limit);
+    const loadSubscriptions = (cursor = "", limit = PAGE_SIZE) => {
+      if (cursor) {
+        return api.communitySubscriptions(cursor, limit);
       }
-      return firstSubscriptions ??= api.communitySubscriptions(0, PAGE_SIZE).then((response) => {
-        if (response.status !== 200) {
+      const request = firstSubscriptions ??= api.communitySubscriptions("", PAGE_SIZE).then((response) => {
+        if (response.status !== 200 && firstSubscriptions === request) {
           firstSubscriptions = undefined;
         }
         return response;
       });
+      return request;
+    };
+    const onSubscribed = (community: Community): void => {
+      firstSubscriptions = undefined;
+      this.#lists.forEach((list, index) => list.markSubscribed(community, index === 0));
     };
     this.#lists = [
       new CommunityList(main, {
@@ -191,13 +215,13 @@ export class CommunitiesPage {
         empty: "Пока нет популярных сообществ.",
         load: api.popularCommunities,
         subscriptions: loadSubscriptions,
-      }, onUnauthorized, () => this.#router.navigate("/communities", true)),
+      }, onUnauthorized, onSubscribed),
       new CommunityList(main, {
         title: "Все сообщества",
         empty: "Сообществ пока нет.",
         load: api.communities,
         subscriptions: loadSubscriptions,
-      }, onUnauthorized, () => this.#router.navigate("/communities", true)),
+      }, onUnauthorized, onSubscribed),
     ];
     this.#lists.forEach((list) => { void list.load(); });
   }

@@ -1,8 +1,6 @@
 import { api } from "../../modules/api";
 import type { Router } from "@nexly/router";
 import { user } from "../../modules/user";
-import { NETWORK_ERROR } from "../../modules/errors";
-import { friendRequests } from "../../modules/friendRequests";
 import { readSearch, searchPath } from "../../modules/search";
 import { displayName } from "../../modules/profileName";
 import { escapeHtml } from "@nexly/utils";
@@ -13,16 +11,19 @@ import type { SidebarSection } from "../Sidebar/Sidebar";
 
 /**
  * Разметка каркаса: место под шапку, меню и основную колонку.
+ * @param section Активный раздел меню.
  * @returns Разметка каркаса.
  */
-function template(): string {
+function template(section: SidebarSection | null): string {
+  const discoveryClass = section === "feed" ? "app-layout__discovery app-layout__discovery_feed" : "app-layout__discovery";
   return `
     <div class="app-layout">
+      <div class="app-layout__snow" aria-hidden="true"></div>
       <div class="app-layout__header"></div>
       <div class="app-layout__body">
         <div class="app-layout__aside"></div>
         <main class="app-layout__main"></main>
-        <aside class="app-layout__discovery" aria-label="Популярное в Nexly">
+        <aside class="${discoveryClass}" aria-label="Популярное в Nexly">
           <section class="app-layout__discovery-card">
             <h2>Популярные авторы</h2>
             <p role="status">Загружаем…</p>
@@ -38,18 +39,16 @@ function template(): string {
 }
 
 /**
- * Каркас страниц после входа: шапка с выходом, меню разделов и колонка содержимого.
+ * Каркас страниц после входа: шапка, меню разделов и колонка содержимого.
  */
 export class AppLayout {
   #parent: HTMLElement;
   #router: Router;
   #section: SidebarSection | null;
-  #header!: Header;
-  #loggingOut = false;
 
   /**
    * @param parent Контейнер страницы.
-   * @param router Роутер для перехода на /login после выхода.
+   * @param router Роутер для перехода к результатам поиска.
    * @param section Активный раздел меню или null, если страница вне меню (чужой профиль).
    */
   constructor(
@@ -67,76 +66,121 @@ export class AppLayout {
    * @returns Колонка, в которую страница выводит своё содержимое.
    */
   render(): HTMLElement {
-    friendRequests.refresh();
-    this.#parent.insertAdjacentHTML("beforeend", template());
+    this.#parent.insertAdjacentHTML("beforeend", template(this.#section));
     const layout = this.#parent.lastElementChild as HTMLElement;
-    this.#header = new Header(
+    new Header(
       layout.querySelector(".app-layout__header") as HTMLElement,
       {
-        onLogout: () => this.logout(),
         onSearch: (query) => this.#router.navigate(searchPath(
           query,
           window.location.pathname === "/search" ? readSearch().tab : "people",
         )),
       },
-    );
-    this.#header.render();
+    ).render();
     new Sidebar(
       layout.querySelector(".app-layout__aside") as HTMLElement,
       this.#section,
     ).render();
-    void this.#loadDiscovery(layout);
+    this.#loadDiscovery(layout);
     return layout.querySelector(".app-layout__main") as HTMLElement;
   }
 
-  async #loadDiscovery(layout: HTMLElement): Promise<void> {
+  #loadDiscovery(layout: HTMLElement): void {
+    const uid = user.profile?.uid;
+    if (!uid) {return;}
     const cards = layout.querySelectorAll<HTMLElement>(".app-layout__discovery-card");
-    const [profiles, communities] = await Promise.all([
-      api.popularProfiles(0, 5),
-      api.popularCommunities(0, 5),
-    ]);
-    if (!layout.isConnected) {
-      return;
-    }
-    const render = (card: HTMLElement, links: string[] | null): void => {
-      const status = card.querySelector("p")!;
-      if (!links) {
-        status.textContent = "Не удалось загрузить подборку";
-      } else if (!links.length) {
-        status.textContent = "Пока никого нет";
+    for (const [index, kind] of sections.entries()) {
+      let card = currentCards.get(kind);
+      if (!card) {
+        card = cards[index];
+        currentCards.set(kind, card);
+        const saved = readSnapshot(kind, uid);
+        if (saved) {showItems(card, kind, saved);}
       } else {
-        status.remove();
-        card.insertAdjacentHTML("beforeend", `<ul>${links.join("")}</ul>`);
+        cards[index].replaceWith(card);
       }
-    };
-    render(cards[0], profiles.status === 200 && Array.isArray(profiles.data?.profiles)
-      ? profiles.data.profiles.map((profile) => `<li><a data-link href="/profile/${encodeURIComponent(profile.uid)}">${avatarTemplate("app-layout", displayName(profile), profile.avatar_url ?? profile.avatar_urls ?? "")}<span>${escapeHtml(displayName(profile))}</span></a></li>`)
-      : null);
-    render(cards[1], communities.status === 200 && Array.isArray(communities.data?.communities)
-      ? communities.data.communities.map((community) => `<li><a data-link href="/communities/${encodeURIComponent(community.uid)}">${avatarTemplate("app-layout", community.community_name, community.avatar_url ?? "")}<span>${escapeHtml(community.community_name)}</span></a></li>`)
-      : null);
+      if (!card.dataset.updated || Date.now() - Number(card.dataset.updated) >= REFRESH_INTERVAL) {
+        void refreshCard(kind, card, uid);
+      }
+    }
   }
+}
 
-  /**
-   * Выходит из аккаунта. 204 и 401 одинаково ведут на /login (во втором случае сессия уже кончилась), при ошибке сети кнопка снова доступна и в шапке видна ошибка.
-   */
-  async logout(): Promise<void> {
-    if (this.#loggingOut) {
+const sections = ["profile", "communities"] as const;
+type Section = typeof sections[number];
+interface Item {uid: string; name: string; avatar: string}
+interface Snapshot {uid: string; updated: number; items: Item[]}
+
+const REFRESH_INTERVAL = 60_000;
+const currentCards = new Map<Section, HTMLElement>();
+const loading = new WeakSet<HTMLElement>();
+const rendered = new WeakMap<HTMLElement, string>();
+const storageKey = (kind: Section) => "nexly:discovery:" + kind;
+
+user.onChange(() => {
+  currentCards.clear();
+  if (!user.isAuthorized) {
+    try {
+      sections.forEach(kind => sessionStorage.removeItem(storageKey(kind)));
+    } catch { /* Хранилище недоступно. */ }
+  }
+});
+
+function readSnapshot(kind: Section, uid: string): Snapshot | undefined {
+  try {
+    const saved: Snapshot = JSON.parse(sessionStorage.getItem(storageKey(kind)) ?? "null");
+    if (saved?.uid === uid && Number.isFinite(saved.updated) && Date.now() - saved.updated < 5 * REFRESH_INTERVAL &&
+        Array.isArray(saved.items) && saved.items.every(item => typeof item.uid === "string" &&
+          typeof item.name === "string" && typeof item.avatar === "string")) {
+      return saved;
+    }
+  } catch { /* При недоступном хранилище данные придут из API. */ }
+  return undefined;
+}
+
+function showItems(card: HTMLElement, kind: Section, snapshot: Snapshot): void {
+  card.dataset.updated = String(snapshot.updated);
+  const links = snapshot.items.map(({uid, name, avatar}) =>
+    `<li><a data-link href="/${kind}/${encodeURIComponent(uid)}">${avatarTemplate("app-layout", name, avatar)}<span>${escapeHtml(name)}</span></a></li>`,
+  ).join("");
+  const content = links ? `<ul>${links}</ul>` : '<p role="status">Пока никого нет</p>';
+  if (rendered.get(card) === content) {return;}
+  rendered.set(card, content);
+  card.lastElementChild?.remove();
+  card.insertAdjacentHTML("beforeend", content);
+}
+
+async function loadItems(kind: Section): Promise<Item[] | undefined> {
+  if (kind === "profile") {
+    const {status, data} = await api.popularProfiles("", 10);
+    if (status !== 200 || !Array.isArray(data?.profiles)) {return;}
+    return data.profiles.slice(0, 6).map(profile => ({
+      uid: profile.uid, name: displayName(profile), avatar: profile.avatar_url ?? profile.avatar_urls ?? "",
+    }));
+  }
+  const {status, data} = await api.popularCommunities("", 10);
+  if (status !== 200 || !Array.isArray(data?.communities)) {return;}
+  return data.communities.slice(0, 5).map(community => ({
+    uid: community.uid, name: community.community_name, avatar: community.avatar_url ?? "",
+  }));
+}
+
+async function refreshCard(kind: Section, card: HTMLElement, uid: string): Promise<void> {
+  if (loading.has(card)) {return;}
+  loading.add(card);
+  try {
+    const items = await loadItems(kind);
+    if (currentCards.get(kind) !== card || user.profile?.uid !== uid) {return;}
+    if (!items) {
+      if (!card.dataset.updated) {card.querySelector("p")!.textContent = "Не удалось загрузить подборку";}
       return;
     }
-    this.#loggingOut = true;
-    this.#header.setError("");
-    this.#header.setLoggingOut(true);
-    const { status } = await api.logout();
-    this.#loggingOut = false;
-
-    if (status === 204 || status === 401) {
-      user.clear();
-      this.#router.navigate("/login");
-      return;
-    }
-
-    this.#header.setLoggingOut(false);
-    this.#header.setError(NETWORK_ERROR);
+    const snapshot = {uid, updated: Date.now(), items};
+    showItems(card, kind, snapshot);
+    try {
+      sessionStorage.setItem(storageKey(kind), JSON.stringify(snapshot));
+    } catch { /* Карточка остаётся в памяти вкладки. */ }
+  } finally {
+    loading.delete(card);
   }
 }

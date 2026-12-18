@@ -108,12 +108,14 @@
     &__item {
       position: relative;
       justify-content: center;
-      padding: 0;
+      flex-direction: column;
+      gap: 2px;
+      min-height: 52px;
+      padding: 4px 0;
     }
 
     &__item[aria-current="page"] {
-      border-radius: var(--radius-field);
-      background: var(--color-field);
+      color: var(--color-link);
     }
 
     &__label {

@@ -1,11 +1,16 @@
 /**
  * Сообщение в чате. message_text = null у удалённых сообщений.
  */
+export interface ChatSticker { uid: string; image_url: string; description?: string }
+
 export interface ChatMessage {
+  saved_post?: {uid:string; text:string;profile?:string;community?:string;files:{uid:string;name:string;size:number;url:string}[]};
+  sticker?: ChatSticker;
   uid: string;
   chat_uid?: string;
   author_uid?: string;
   message_text: string | null;
+  attachments?: { uid: string; name: string; size: number; url: string }[];
   repost_from?: string;
   reply_from?: string;
   created_at: string;
@@ -69,6 +74,8 @@ export type ChatEvent =
   | { type: "connected" }
   | { type: "subscribed"; chat_uid?: string; chat_uids?: string[] }
   | { type: "message"; chat_uid: string; message: ChatMessage }
+  | { type: "message_updated"; chat_uid: string; message: { uid: string; message_text: string; updated_at: string } }
+  | { type: "message_deleted"; chat_uid: string; message: { uid: string; deleted_at: string } }
   | { type: "error"; chat_uid?: string; error: ChatSocketError };
 
 /**
@@ -81,7 +88,7 @@ export type SendResult =
 type ChannelMessage =
   | { kind: "event"; event: ChatEvent }
   | { kind: "state"; state: ChatSocketState }
-  | { kind: "send"; id: string; chatUid: string; text: string; replyTo?: string }
+  | { kind: "send"; id: string; chatUid: string; text: string; replyTo?: string; attachments?: string[]; stickerUid?: string }
   | { kind: "sent"; id: string; result: SendResult }
   | { kind: "refresh"; chatUids: string[] }
   | { kind: "wake" }
@@ -92,6 +99,8 @@ interface Outgoing {
   chatUid: string;
   text: string;
   replyTo?: string;
+  attachments?: string[];
+  stickerUid?: string;
   expires: number;
   isRetried: boolean;
   finish: (result: SendResult) => void;
@@ -207,9 +216,11 @@ export class ChatSocket {
    * @param chatUid Чат.
    * @param text Текст сообщения.
    * @param replyTo UUID исходного сообщения, если это ответ.
+   * @param attachments Идентификаторы загруженных файлов.
+   * @param stickerUid UUID выбранного стикера.
    * @returns Сохранённое бэком сообщение или код ошибки.
    */
-  send(chatUid: string, text: string, replyTo?: string): Promise<SendResult> {
+  send(chatUid: string, text: string, replyTo?: string, attachments?: string[], stickerUid?: string): Promise<SendResult> {
     return new Promise((resolve) => {
       if (!this.#isRunning) {
         resolve({ ok: false, code: "stopped" });
@@ -230,10 +241,10 @@ export class ChatSocket {
         SEND_TIMEOUT,
       );
       if (this.#isLeader) {
-        this.#enqueue(chatUid, text, finish, replyTo);
+        this.#enqueue(chatUid, text, finish, replyTo, attachments, stickerUid);
       } else {
         this.#requests.set(id, finish);
-        this.#post({ kind: "send", id, chatUid, text, replyTo });
+        this.#post({ kind: "send", id, chatUid, text, replyTo, attachments, stickerUid });
       }
     });
   }
@@ -333,6 +344,8 @@ export class ChatSocket {
         message.text,
         (result) => this.#post({ kind: "sent", id: message.id, result }),
         message.replyTo,
+        message.attachments,
+        message.stickerUid,
       );
     } else if (message.kind === "refresh") {
       this.#refresh(message.chatUids);
@@ -550,17 +563,23 @@ export class ChatSocket {
    * @param text Текст.
    * @param finish Куда сообщить итог.
    * @param replyTo UUID сообщения, на которое отвечают.
+   * @param attachments Идентификаторы загруженных файлов.
+   * @param stickerUid UUID выбранного стикера.
    */
   #enqueue(
     chatUid: string,
     text: string,
     finish: (result: SendResult) => void,
     replyTo?: string,
+    attachments?: string[],
+    stickerUid?: string,
   ): void {
     this.#outbox.push({
       chatUid,
       text,
       replyTo,
+      attachments,
+      stickerUid,
       finish,
       expires: Date.now() + SEND_TIMEOUT,
       isRetried: false,
@@ -591,7 +610,7 @@ export class ChatSocket {
         JSON.stringify({
           type: "message",
           chat_uid: item.chatUid,
-          message: { message_text: item.text, reply_from: item.replyTo },
+          message: { message_text: item.text, reply_from: item.replyTo, attachment_uids: item.attachments, sticker_uid: item.stickerUid },
         }),
       );
       const queue = this.#inflight.get(item.chatUid) ?? [];

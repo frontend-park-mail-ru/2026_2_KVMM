@@ -1,4 +1,4 @@
-const API_CACHE = "nexly-api";
+const API_CACHE = "nexly-api-public";
 const CACHE_HEADER = "X-Nexly-Cache";
 
 let isOffline = !navigator.onLine;
@@ -35,7 +35,7 @@ export const network = {
    * @param response Ответ или null, если запрос не дошёл.
    */
   report(response: Response | null): void {
-    set(!response || response.headers.has(CACHE_HEADER));
+    set(!navigator.onLine || !response || response.headers.has(CACHE_HEADER));
   },
 
   /**

@@ -23,9 +23,8 @@ export interface ProfileCardData {
   email?: string;
   phone_number?: string;
   interests?: ProfileInterest[];
-  /** Место для действий: у владельца — иконка сверху, у другого профиля — отдельная строка. */
-  actionPlacement?: "header" | "below";
-  actions: string;
+  headerActions?: string;
+  actions?: string;
 }
 
 const LOADING_NAME = "Загружаем имя";
@@ -79,7 +78,7 @@ function interestsTemplate(data: ProfileCardData): string {
  * @returns Разметка карточки, данные с бэка экранированы.
  */
 export function profileCardTemplate(data: ProfileCardData): string {
-  const { name, avatarPath, actions } = data;
+  const { name, avatarPath, headerActions, actions } = data;
   const facts = [
     [cityIcon, "Город", data.city],
     [educationIcon, "Образование", data.education],
@@ -101,15 +100,15 @@ export function profileCardTemplate(data: ProfileCardData): string {
           ${title}
           ${data.nickname ? `<p class="profile-card__nickname">@${escapeHtml(data.nickname)}</p>` : ""}
           <div class="profile-card__facts">
-            ${facts.map(([icon, label, value]) => `<span class="profile-card__fact" title="${label}">${icon ? `<img src="${icon}" alt="" aria-hidden="true">` : ""}<span>${escapeHtml(value ?? "")}</span></span>`).join("")}
+            ${facts.map(([icon, label, value]) => `<span class="profile-card__fact" title="${label}">${icon ? `<i class="profile-symbol" style="--symbol:url(${icon})" aria-hidden="true"></i>` : ""}<span>${escapeHtml(value ?? "")}</span></span>`).join("")}
           </div>
           <div class="profile-card__contacts">
-            ${contacts.map(([icon, label, value]) => `<span title="${label}"><img src="${icon}" alt="" aria-hidden="true">${escapeHtml(value ?? "")}</span>`).join("")}
+            ${contacts.map(([icon, label, value]) => `<span title="${label}"><i class="profile-symbol" style="--symbol:url(${icon})" aria-hidden="true"></i>${escapeHtml(value ?? "")}</span>`).join("")}
           </div>
         </div>
-        ${actions && data.actionPlacement === "header" ? `<div class="profile-card__actions profile-card__actions_header">${actions}</div>` : ""}
+        ${headerActions ? `<div class="profile-card__actions profile-card__actions_header">${headerActions}</div>` : ""}
       </div>
-      ${actions && data.actionPlacement !== "header" ? `<div class="profile-card__actions profile-card__actions_below">${actions}</div>` : ""}
+      ${actions ? `<div class="profile-card__actions profile-card__actions_below">${actions}</div>` : ""}
       ${detailsTemplate(data)}
       ${interestsTemplate(data)}
     </section>

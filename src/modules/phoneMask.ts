@@ -1,6 +1,6 @@
 const PREFIX = "+7 (";
 const NATIONAL_LENGTH = 10;
-const FOREIGN_CODE_PATTERN = /^\+[0-689]/;
+const PHONE_CHARACTERS = /^[+\d\s()-]+$/;
 const PREFIX_DIGIT_PATTERN = /^[78]/;
 const DIGIT_PATTERN = /\d/;
 
@@ -31,12 +31,7 @@ function nationalDigits(compact: string): {
     digits = digits.slice(1);
     dropped += 1;
   }
-  if (digits.length > NATIONAL_LENGTH && PREFIX_DIGIT_PATTERN.test(digits)) {
-    digits = digits.slice(1);
-    dropped += 1;
-  }
-
-  return { national: digits.slice(0, NATIONAL_LENGTH), dropped };
+  return { national: digits, dropped };
 }
 
 /**
@@ -92,11 +87,13 @@ export function applyPhoneMask(
   caret: number = value.length,
 ): MaskedValue {
   const compact = value.replace(/\s/g, "");
-  if (!compact || compact === "+" || FOREIGN_CODE_PATTERN.test(compact)) {
+  if (!compact || compact === "+" || !PHONE_CHARACTERS.test(value) ||
+      (compact.startsWith("+") && !compact.startsWith("+7"))) {
     return { value, caret };
   }
 
   const { national, dropped } = nationalDigits(compact);
+  if (national.length > NATIONAL_LENGTH) {return { value, caret };}
   const digitsBefore = value.slice(0, caret).replace(/\D/g, "").length;
   const formatted = format(national);
   const count = Math.min(Math.max(digitsBefore - dropped, 0), national.length);

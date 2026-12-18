@@ -11,7 +11,7 @@ const MANIFEST = JSON.parse("__NEXLY_MANIFEST__") as Manifest;
 
 const SHELL_PREFIX = "nexly-shell-";
 const SHELL_CACHE = `${SHELL_PREFIX}${MANIFEST.version}`;
-const API_CACHE = "nexly-api";
+const API_CACHE = "nexly-api-public";
 const MEDIA_CACHE = "nexly-media";
 const SHELL_PAGE = "/index.html";
 const CACHE_HEADER = "X-Nexly-Cache";
@@ -44,19 +44,31 @@ async function networkFirst(
   cacheName: string,
   fallback?: string,
 ): Promise<Response> {
+  let response: Response;
   try {
-    const response = await fetch(request);
-    if (response.ok && cacheName === API_CACHE) {
-      const cache = await caches.open(cacheName);
-      await cache.put(request, response.clone());
-    }
-    return response;
+    response = await fetch(request);
   } catch {
-    const cached =
-      (await caches.match(request, { ignoreVary: true })) ??
-      (fallback ? await caches.match(fallback) : undefined);
+    const cached = await caches.match(fallback ?? request, { cacheName }).catch(() => undefined);
     return cached ? markCached(cached) : Response.error();
   }
+  if (cacheName === API_CACHE) {
+    try {
+      const cache = await caches.open(cacheName);
+      if (response.ok && mayCachePublic(response)) {
+        await cache.put(request, response.clone());
+      } else {
+        await cache.delete(request);
+      }
+    } catch { /* Ошибка хранилища не отменяет ответ сервера. */ }
+  }
+  return response;
+}
+
+function mayCachePublic(response: Response): boolean {
+  const directives = (response.headers.get("Cache-Control") ?? "")
+    .toLowerCase().split(",").map(value => value.trim());
+  return directives.includes("public") &&
+    !directives.some(value => /^(no-store|private|no-cache)(=|$)/.test(value));
 }
 
 /**
@@ -71,20 +83,19 @@ async function cacheFirst(
   cacheName: string,
   limit: number = 0,
 ): Promise<Response> {
-  const cached = await caches.match(request);
+  const cached = await caches.match(request, { cacheName: cacheName || SHELL_CACHE }).catch(() => undefined);
   if (cached) {
     return cached;
   }
   const response = await fetch(request);
-  if (response.ok && cacheName) {
-    const cache = await caches.open(cacheName);
-    await cache.put(request, response.clone());
-    const keys = await cache.keys();
-    await Promise.all(
-      keys
-        .slice(0, Math.max(0, keys.length - limit))
-        .map((key) => cache.delete(key)),
-    );
+  const policy = response.headers.get("Cache-Control") ?? "";
+  if (response.status === 200 && cacheName && !/\b(no-store|private|no-cache)\b/i.test(policy)) {
+    try {
+      const cache = await caches.open(cacheName);
+      await cache.put(request, response.clone());
+      const keys = await cache.keys();
+      await Promise.all(keys.slice(0, Math.max(0, keys.length - limit)).map(key => cache.delete(key)));
+    } catch { /* Ответ можно показать и без сохранения. */ }
   }
   return response;
 }
@@ -106,7 +117,7 @@ sw.addEventListener("activate", (event) => {
         Promise.all(
           names
             .filter(
-              (name) => name.startsWith(SHELL_PREFIX) && name !== SHELL_CACHE,
+              (name) => name === "nexly-api" || name.startsWith(SHELL_PREFIX) && name !== SHELL_CACHE,
             )
             .map((name) => caches.delete(name)),
         ),
@@ -122,23 +133,27 @@ sw.addEventListener("fetch", (event) => {
     return;
   }
   if (
+    request.cache === "no-store" ||
+    request.headers.has("Range") ||
     url.pathname === "/onlineconf" ||
     url.pathname.startsWith("/onlineconf/") ||
-    url.pathname.startsWith("/api/onlineconf/admin/") ||
+    url.pathname.startsWith("/api/onlineconf/") ||
+    url.pathname.startsWith("/api/auth/") ||
+    url.pathname.startsWith("/api/chats/") ||
+    url.pathname.startsWith("/api/relationships/") ||
+    url.pathname.startsWith("/api/attachments/") ||
+    url.pathname.startsWith("/api/profile/settings") ||
+    url.pathname === "/api/profile/weekly" ||
+    url.pathname.startsWith("/api/profiles/") ||
+    url.pathname.startsWith("/api/communities/subscriptions/") ||
     url.pathname === "/api/posts/runtime" ||
     url.pathname === "/api/community-posts/suggestions" ||
-    url.pathname === "/api/profiles/search" ||
-    url.pathname === "/api/communities/search" ||
-    (url.pathname === "/api/profile/avatars" && request.cache === "no-store") ||
-    (url.pathname.startsWith("/api/communities/") && request.cache === "no-store") ||
-    (url.pathname === "/api/auth/me" && request.cache === "no-store")
+    url.pathname === "/api/communities/search"
   ) {
     return;
   }
   if (url.pathname.startsWith("/api/media/")) {
     event.respondWith(cacheFirst(request, MEDIA_CACHE, MEDIA_LIMIT));
-  } else if (url.pathname === "/api/chats/ws") {
-    return;
   } else if (url.pathname.startsWith("/api/")) {
     event.respondWith(networkFirst(request, API_CACHE));
   } else if (request.mode === "navigate") {

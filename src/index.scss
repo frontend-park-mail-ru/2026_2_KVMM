@@ -1,6 +1,7 @@
 @use "styles/fonts";
 @use "styles/variables";
 @use "styles/base";
+@use "styles/winter";
 @use "components/Input/Input";
 @use "components/Button/Button";
 @use "components/Checkbox/Checkbox";
@@ -26,3 +27,4 @@
 @use "pages/CommunitiesPage/CommunitiesPage";
 @use "pages/SearchPage/SearchPage";
 @use "pages/SettingsPage/SettingsPage";
+@use "styles/filePicker";

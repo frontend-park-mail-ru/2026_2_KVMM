@@ -138,6 +138,10 @@
     gap: 12px;
   }
 
+  &__register-link {
+    border-color: var(--color-success);
+  }
+
   &__slogan {
     margin: 0;
     font: var(--font-caption);
@@ -233,7 +237,6 @@
 
 @media (max-width: 441px) {
   .auth-card {
-    padding-right: 24px;
-    padding-left: 24px;
+    padding-inline: 16px;
   }
 }

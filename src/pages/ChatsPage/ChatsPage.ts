@@ -1,3 +1,4 @@
+import { mountWeekly } from "../../components/Weekly";
 import { api } from "../../modules/api";
 import type { Chat, ShortProfile } from "../../modules/api";
 import type { Router } from "@nexly/router";
@@ -5,7 +6,7 @@ import { user } from "../../modules/user";
 import { chatSocket } from "../../modules/chatSocket";
 import type { ChatEvent } from "../../modules/chatSocket";
 import {
-  chatActivity,
+  bookmark, isSaved, chatActivity,
   chatPartner,
   loadAllChats,
   openChat,
@@ -37,7 +38,7 @@ function previewText(chat: Chat): string {
   if (!chat.last_message) {
     return NO_MESSAGES;
   }
-  return chat.last_message.message_text ?? DELETED;
+  return chat.last_message.sticker ? "Стикер" : chat.last_message.attachments?.length ? "Вложение" : chat.last_message.message_text ?? DELETED;
 }
 
 /**
@@ -53,7 +54,7 @@ function rowTemplate(chat: Chat, myUid: string): string {
     <li class="chat-list__item" data-uid="${escapeHtml(chat.uid)}">
       <a class="chat-list__link" href="/chats/${encodeURIComponent(chat.uid)}" data-link draggable="false">
         <span class="chat-list__person">
-          ${avatarTemplate("chat-list", name, avatarPath)}
+          ${isSaved(chat) ? bookmark : avatarTemplate("chat-list", name, avatarPath)}
           <span class="chat-list__name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
         </span>
         <span class="chat-list__preview">${escapeHtml(previewText(chat))}</span>
@@ -68,6 +69,8 @@ function rowTemplate(chat: Chat, myUid: string): string {
  */
 export class ChatsPage {
   #parent: HTMLElement;
+  #stopWeekly?: () => void;
+  #weeklyRoom = () => this.#load();
   #router: Router;
   #list!: HTMLElement;
   #status!: HTMLElement;
@@ -119,7 +122,7 @@ export class ChatsPage {
     );
 
     this.#suggestions = new PeopleSection(main, {
-      title: "Возможно вы их знаете",
+      title: "Возможно, вы их знаете",
       actions: [{ name: "write", label: "Написать", kind: "primary" }],
       load: async (cursor) => {
         const { status, data } = await api.suggestions(cursor);
@@ -138,6 +141,8 @@ export class ChatsPage {
       onAction: (_action, person) => this.#write(person),
     });
     this.#suggestions.render();
+    document.addEventListener("weekly-room", this.#weeklyRoom);
+    this.#stopWeekly = mountWeekly(this.#parent, "list");
     this.#unsubscribe = chatSocket.onEvent((event) => this.#onEvent(event));
     this.#load();
   }
@@ -146,6 +151,8 @@ export class ChatsPage {
    * Отписывается от сокета и игнорирует ответы после ухода со страницы.
    */
   destroy(): void {
+    document.removeEventListener("weekly-room", this.#weeklyRoom);
+    this.#stopWeekly?.();
     this.#isDestroyed = true;
     this.#unsubscribe?.();
   }
@@ -214,6 +221,10 @@ export class ChatsPage {
    * @param event Событие сокета.
    */
   #onEvent(event: ChatEvent): void {
+    if (event.type === "message_deleted") {
+      if (this.#chats.get(event.chat_uid)?.last_message?.uid === event.message.uid) { void this.#load(); }
+      return;
+    }
     if (event.type !== "message") {
       return;
     }

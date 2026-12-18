@@ -2,6 +2,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 8px;
+  text-align: center;
+  box-sizing: border-box;
   width: 100%;
   min-height: var(--control-height);
   margin: 0;
@@ -40,6 +43,7 @@
   }
 
   &_danger {
+    color: var(--color-error);
     border-color: var(--color-error);
   }
 
@@ -56,6 +60,7 @@
   }
 
   &_alert {
+    color: var(--color-error);
     border-color: var(--color-error);
   }
 
@@ -74,8 +79,14 @@
     font: var(--font-caption);
   }
 
+  @media (hover: hover) {
+    &:not(:disabled, .button_inactive):hover {
+      box-shadow: inset 0 0 0 100vmax rgb(126 96 165 / 12%);
+    }
+  }
+
   &:focus-visible {
-    outline: 2px solid var(--color-primary);
+    outline: 2px solid var(--color-link);
     outline-offset: 2px;
   }
 

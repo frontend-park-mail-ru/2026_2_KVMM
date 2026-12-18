@@ -1,3 +1,4 @@
+import { social } from "../../modules/social";
 import feedIcon from "./icons/feed.svg";
 import feedActiveIcon from "./icons/feed-active.svg";
 import profileIcon from "./icons/profile.svg";
@@ -9,6 +10,7 @@ import communitiesActiveIcon from "./icons/communities-active.svg";
 import friendsIcon from "./icons/friends.svg";
 import friendsActiveIcon from "./icons/friends-active.svg";
 import settingsIcon from "./icons/settings.svg";
+import settingsActiveIcon from "./icons/settings-active.svg";
 import { friendRequests } from "../../modules/friendRequests";
 import { postRuntime } from "../../modules/postRuntime";
 
@@ -62,7 +64,7 @@ const ITEMS: SidebarItem[] = [
     activeIcon: friendsActiveIcon,
     href: "/friends",
   },
-  { section: "settings", label: "Настройки", icon: settingsIcon, href: "/settings" },
+  { section: "settings", label: "Настройки", icon: settingsIcon, activeIcon: settingsActiveIcon, href: "/settings" },
 ];
 
 const SLOGAN = "Nexly&nbsp;— Люди. Идеи. Ближе.";
@@ -102,8 +104,10 @@ function itemTemplate(
  * @returns Разметка меню.
  */
 function template(active: SidebarSection | null): string {
-  const items = ITEMS.filter(
-    (item) => item.section !== "settings" || postRuntime.settingsEnabled,
+  const items = ITEMS.map((item) =>
+    item.section === "settings" && !postRuntime.settingsEnabled
+      ? { ...item, label: "Аккаунт", href: "/account" }
+      : item,
   );
   return `
     <aside class="sidebar">
@@ -125,6 +129,7 @@ const MAX_BADGE = 99;
  * @param count Число входящих заявок.
  */
 function showRequests(badge: HTMLElement, count: number): void {
+  if (social.settings?.notifications.friend_requests === false) {count = 0;}
   badge.textContent =
     count === 0 ? "" : count > MAX_BADGE ? `${MAX_BADGE}+` : String(count);
   badge.classList.toggle("sidebar__badge_hidden", count === 0);
@@ -143,6 +148,7 @@ export class Sidebar {
   #parent: HTMLElement;
   #section: SidebarSection | null;
   #stopFriendRequestsWatch?: () => void;
+  #stopPreferences?: () => void;
   #stopRuntimeWatch?: () => void;
 
   /**
@@ -159,6 +165,11 @@ export class Sidebar {
    */
   render(): void {
     this.#renderMenu();
+    this.#stopPreferences = social.subscribe(() => {
+      if (!this.#parent.isConnected) {this.#stopPreferences?.();return;}
+      const badge = this.#parent.querySelector<HTMLElement>(".sidebar__badge");
+      if (badge) {showRequests(badge, friendRequests.count);}
+    });
     this.#stopRuntimeWatch = postRuntime.onChange(() => {
       if (!this.#parent.isConnected) {
         this.#stopRuntimeWatch?.();
