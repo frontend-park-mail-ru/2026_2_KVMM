@@ -1,3 +1,4 @@
+import { mountWeekly } from "../../components/Weekly";
 import { api } from "../../modules/api";
 import type {
   ApiResult,
@@ -14,6 +15,7 @@ import type { PeoplePage } from "../../components/PeopleSection/PeopleSection";
 import { confirmDialog } from "../../components/Dialog/Dialog";
 import { friendRequests } from "../../modules/friendRequests";
 import { loadIncomingUids } from "../../modules/relations";
+import { openChat } from "../../modules/chats";
 
 const MESSAGES = {
   loading: "Загружаем список друзей",
@@ -55,6 +57,7 @@ function relationshipsPage(
  */
 export class FriendsPage {
   #parent: HTMLElement;
+  #stopWeekly?: () => void;
   #router: Router;
   #status!: HTMLElement;
   #incoming!: PeopleSection;
@@ -84,6 +87,7 @@ export class FriendsPage {
       `<p class="friends-status friends-status_loading" role="status">${MESSAGES.loading}</p>
       <button class="button button_outline friends-retry" type="button" hidden>Повторить загрузку</button>`,
     );
+    this.#stopWeekly = mountWeekly(main, "friends");
     this.#status = main.querySelector(".friends-status") as HTMLElement;
     const retry = main.querySelector<HTMLButtonElement>(".friends-retry") as HTMLButtonElement;
     retry.addEventListener("click", () => this.#router.navigate("/friends", true));
@@ -117,7 +121,7 @@ export class FriendsPage {
       onAction,
     });
     this.#suggestions = new PeopleSection(main, {
-      title: "Возможно вы их знаете",
+      title: "Возможно, вы их знаете",
       actions: [{ name: "add", label: "Добавить", kind: "primary" }],
       load: async (cursor) => {
         const { status, data } = await api.suggestions(cursor);
@@ -137,7 +141,8 @@ export class FriendsPage {
     });
     this.#friends = new PeopleSection(main, {
       title: "Ваши друзья",
-      actions: [{ name: "remove", label: "Удалить", kind: "danger" }],
+      actions: [{ name: "write", label: "Написать", kind: "primary" }],
+      canRemoveFriend: true,
       load: async (cursor) => relationshipsPage(await api.friends(cursor)),
       onAction,
     });
@@ -148,14 +153,14 @@ export class FriendsPage {
       title: "Популярные пользователи",
       actions: [],
       emptyMessage: "Пока нет популярных пользователей.",
-      load: async (offset) => {
-        const { status, data } = await api.popularProfiles(offset, 10);
+      load: async (cursor) => {
+        const { status, data } = await api.popularProfiles(cursor, 10);
         return {
           status,
           data: data && Array.isArray(data.profiles) ? {
             people: data.profiles,
             has_more: data.has_more,
-            next_cursor: data.offset + data.limit,
+            next_cursor: data.next_cursor,
           } : null,
         };
       },
@@ -173,6 +178,7 @@ export class FriendsPage {
    * Отписывается от проверки заявок и игнорирует ответы после ухода со страницы.
    */
   destroy(): void {
+    this.#stopWeekly?.();
     this.#isDestroyed = true;
     this.#unsubscribeRequests?.();
   }
@@ -230,7 +236,7 @@ export class FriendsPage {
 
   /**
    * Выполняет действие из строки человека и переносит его в нужную секцию.
-   * @param action Действие: accept, decline, cancel, add или remove.
+   * @param action Действие в строке пользователя.
    * @param person Короткий профиль.
    */
   #act(action: string, person: ShortProfile): void {
@@ -252,8 +258,27 @@ export class FriendsPage {
         () => api.addFriend(person.uid),
         () => this.#sent.prepend(person),
       );
+    } else if (action === "write") {
+      void this.#writeToFriend(person);
     } else if (action === "remove") {
       this.#removeFriend(person);
+    }
+  }
+
+  async #writeToFriend(person: ShortProfile): Promise<void> {
+    this.#friends.setError("");
+    this.#friends.setBusy(person.uid, true);
+    const response = await openChat(person.uid);
+    if (this.#isDestroyed) {
+      return;
+    }
+    this.#friends.setBusy(person.uid, false);
+    if (response.status === 401) {
+      this.#goToLogin();
+    } else if (response.data?.uid) {
+      this.#router.navigate(`/chats/${encodeURIComponent(response.data.uid)}`);
+    } else {
+      this.#friends.setError(serverErrorMessage(response, "Не удалось открыть чат"));
     }
   }
 

@@ -1,5 +1,8 @@
+import { actions } from "../../modules/safety";
+import { filePicker, bindFilePicker, clearFiles } from "../../modules/filePicker";
+import { attachmentsTemplate, uploadAttachments } from "../../modules/attachments";
 import { api } from "../../modules/api";
-import type { Post as PostData, RepostResponse } from "../../modules/api";
+import type { Post as PostData, PostComment, RepostResponse } from "../../modules/api";
 import { escapeHtml, formatDate } from "@nexly/utils";
 import commentIcon from "./icons/comment.svg";
 import editIcon from "./icons/edit.svg";
@@ -113,13 +116,15 @@ function authorTemplate(post: PostData): string {
  * @param post Данные публикации.
  * @param post.post_text Текст публикации.
  * @param post.media_urls Адреса вложений публикации.
+ * @param post.attachments Загруженные файлы.
  * @returns HTML-разметка содержимого публикации.
  */
-function bodyTemplate({ post_text: text, media_urls: media = [] }: PostData): string {
+function bodyTemplate({ post_text: text, media_urls: media = [], attachments = [] }: PostData): string {
   const visual = media.filter((path) => mediaKind(path) !== "file");
   const files = media.filter((path) => mediaKind(path) === "file");
   return `
     ${text ? `<p class="post__text post__text_collapsed">${escapeHtml(text)}</p>` : ""}
+    ${attachmentsTemplate(attachments)}
     ${visual.map(mediaTemplate).join("")}
     ${files.length ? `<div class="post__files">${files.map(mediaTemplate).join("")}</div>` : ""}
   `;
@@ -167,6 +172,7 @@ function template(
       <header class="post__header">
         ${authorTemplate(post)}
         ${canEdit ? `<button class="post__edit" type="button" aria-label="Редактировать пост"><img class="post__edit-icon" draggable="false" src="${editIcon}" width="20" height="48" alt=""></button>` : ""}
+        ${actions(post.author_profile_uid, "post", post.uid)}
       </header>
       ${bodyTemplate(post)}
       ${post.repost_from ? `
@@ -179,9 +185,9 @@ function template(
           <span class="post__action-icon post__like-icon" aria-hidden="true"></span>
           <span class="post__like-count" id="${likesId}">${escapeHtml(post.likes_count)}</span>
         </button>
-        <button class="post__action" type="button" disabled title="Комментарии пока недоступны" aria-label="Комментарии пока недоступны">
+        <button class="post__action post__comments-toggle" type="button" aria-label="Комментарии" aria-expanded="false">
           <img class="post__action-icon" draggable="false" src="${commentIcon}" width="20" height="20" alt="">
-          <span>${escapeHtml(post.comments_count)}</span>
+          <span class="post__comments-count">${escapeHtml(post.comments_count)}</span>
         </button>
         <button class="post__action post__repost" type="button" title="${reposted ? "Убрать репост со своей страницы" : "Поделиться на своей странице"}" aria-label="${reposted ? "Убрать репост" : "Сделать репост"}" aria-pressed="${reposted}">
           <span class="post__action-icon post__repost-icon" aria-hidden="true"></span>
@@ -190,6 +196,19 @@ function template(
         <p class="post__like-error" role="alert"></p>
         <p class="post__repost-status" role="status"></p>
       </footer>
+      <section class="post__comments" hidden aria-labelledby="post-comments-${escapeHtml(post.uid)}">
+        <h2 class="post__comments-title" id="post-comments-${escapeHtml(post.uid)}">Комментарии</h2>
+        <p class="post__comments-status" role="status"></p>
+        <div class="post__comments-list"></div>
+        <button class="post__more post__comments-more" type="button" hidden>Показать ещё</button>
+        <form class="post__comments-form">
+          <label class="post__comments-label">Комментарий
+            <textarea name="comment" maxlength="256" placeholder="Напишите комментарий"></textarea>
+          </label>
+          ${filePicker}
+          <button class="button button_pill button_filled" type="submit">Отправить</button>
+        </form>
+      </section>
     </article>
   `;
 }
@@ -204,6 +223,14 @@ export class Post {
   #element: HTMLElement | null = null;
   #isUpdatingLike = false;
   #isReposting = false;
+  #comments: PostComment[] = [];
+  #commentsOpen = false;
+  #commentsLoaded = false;
+  #commentsLoading = false;
+  #commentsReloadPending = false;
+  #commentsSending = false;
+  #commentsCursor = "";
+  #commentsSeenCursors = new Set<string>();
 
   /**
    * @param parent Список постов.
@@ -298,6 +325,10 @@ export class Post {
    */
   #bind(element: HTMLElement): void {
     this.#element = element;
+    const author = this.#post.author_profile_uid;
+    if ((!author || author === user.profile?.uid) && !element.querySelector(".attachment-link[download]")) {
+      element.querySelector(".post__header .more-social")?.remove();
+    }
     element
       .querySelector(".post__edit")
       ?.addEventListener("click", () => this.#options.onEdit?.(this.#post));
@@ -307,6 +338,18 @@ export class Post {
     element
       .querySelector(".post__repost")
       ?.addEventListener("click", () => void this.#repost());
+    element.querySelector(".post__comments-toggle")?.addEventListener("click", () => {
+      this.#commentsOpen = !this.#commentsOpen;
+      this.#renderComments();
+      if (this.#commentsOpen && !this.#commentsLoaded) {void this.#loadComments();}
+    });
+    element.querySelector(".post__comments-more")?.addEventListener("click", () => void this.#loadComments(true));
+    bindFilePicker(element);
+    element.querySelector<HTMLFormElement>(".post__comments-form")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void this.#submitComment();
+    });
+    this.#renderComments();
     this.refreshLikeState();
     this.#refreshRepostState();
 
@@ -315,6 +358,102 @@ export class Post {
         this.#addShowMore(text);
       }
     });
+  }
+
+  #renderComments(): void {
+    const section = this.#element?.querySelector<HTMLElement>(".post__comments");
+    if (!section) {return;}
+    section.hidden = !this.#commentsOpen;
+    this.#element?.querySelector(".post__comments-toggle")?.setAttribute("aria-expanded", String(this.#commentsOpen));
+    const list = section.querySelector<HTMLElement>(".post__comments-list")!;
+    list.innerHTML = this.#comments.map((comment) => {
+      const author = comment.author;
+      const name = [author.surname, author.profile_name].filter(Boolean).join(" ") || author.nickname;
+      const link = author.uid ? `/profile/${encodeURIComponent(author.uid)}` : "";
+      const authorText = escapeHtml(name);
+      return `<article class="post__comment"><p class="post__comment-author">${link ? `<a href="${link}" data-link>${authorText}</a>` : authorText}${actions(author.uid)}</p><p class="post__comment-text">${escapeHtml(comment.text)}</p>${attachmentsTemplate(comment.attachments)}<time class="post__date" datetime="${escapeHtml(comment.created_at)}">${formatDate(comment.created_at)}</time></article>`;
+    }).join("");
+    section.querySelector<HTMLButtonElement>(".post__comments-more")!.hidden = !this.#commentsCursor;
+    this.#element!.querySelector<HTMLElement>(".post__comments-count")!.textContent = String(this.#post.comments_count);
+  }
+
+  async #loadComments(more = false): Promise<void> {
+    if (more && !this.#commentsCursor) {return;}
+    if (this.#commentsLoading) {
+      if (!more) {
+        this.#commentsReloadPending = true;
+      }
+      return;
+    }
+    this.#commentsLoading = true;
+    const status = this.#element?.querySelector<HTMLElement>(".post__comments-status");
+    if (status) {status.textContent = "Загрузка комментариев…";}
+    const cursor = more ? this.#commentsCursor : "";
+    const response = await api.postComments(this.#post.uid, cursor);
+    this.#commentsLoading = false;
+    if (this.#commentsReloadPending) {
+      this.#commentsReloadPending = false;
+      await this.#loadComments();
+      return;
+    }
+    if (!this.#element?.isConnected) {return;}
+    const currentStatus = this.#element.querySelector<HTMLElement>(".post__comments-status")!;
+    if (response.status !== 200 || !response.data || !("comments" in response.data)) {
+      currentStatus.textContent = serverErrorMessage(response, "Не удалось загрузить комментарии.");
+      return;
+    }
+    if (!more) {this.#commentsSeenCursors.clear();}
+    this.#commentsSeenCursors.add(cursor);
+    const next = response.data.has_more ? response.data.next_cursor ?? "" : "";
+    if (!more || !next || !this.#commentsSeenCursors.has(next)) {
+      this.#comments = more ? [...this.#comments, ...response.data.comments] : response.data.comments;
+    }
+    this.#commentsCursor = next && !this.#commentsSeenCursors.has(next) ? next : "";
+    this.#commentsLoaded = true;
+    this.#renderComments();
+    currentStatus.textContent = this.#comments.length ? "" : "Пока нет комментариев.";
+  }
+
+  async #submitComment(): Promise<void> {
+    if (this.#commentsSending || !this.#element) {return;}
+    const form = this.#element.querySelector<HTMLFormElement>(".post__comments-form")!;
+    const input = form.elements.namedItem("comment") as HTMLTextAreaElement;
+    const text = input.value.trim();
+    const filesInput = form.elements.namedItem("files") as HTMLInputElement;
+    const files = Array.from(filesInput.files ?? []);
+    if (!text && !files.length) {return;}
+    if (!user.profile) {
+      this.#options.onUnauthorized?.();
+      return;
+    }
+    this.#commentsSending = true;
+    const button = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
+    button.disabled = true;
+    form.querySelector("fieldset")!.disabled = true;
+    let attachments: string[];
+    try { attachments = await uploadAttachments(files); }
+    catch (error) {
+      this.#commentsSending = false;
+      button.disabled = false;
+      form.querySelector("fieldset")!.disabled = false;
+      this.#element.querySelector<HTMLElement>(".post__comments-status")!.textContent = error instanceof Error ? error.message : "Не удалось загрузить файлы.";
+      return;
+    }
+    const response = await api.createPostComment(this.#post.uid, text, attachments);
+    this.#commentsSending = false;
+    button.disabled = false;
+    form.querySelector("fieldset")!.disabled = false;
+    if (!this.#element?.isConnected) {return;}
+    if (response.status === 401) { this.#options.onUnauthorized?.(); return; }
+    if (response.status !== 201) {
+      this.#element.querySelector<HTMLElement>(".post__comments-status")!.textContent = serverErrorMessage(response, "Не удалось отправить комментарий.");
+      return;
+    }
+    input.value = "";
+    clearFiles(form);
+    this.#post = { ...this.#post, comments_count: this.#post.comments_count + 1 };
+    this.#renderComments();
+    await this.#loadComments();
   }
 
   async #repost(): Promise<void> {

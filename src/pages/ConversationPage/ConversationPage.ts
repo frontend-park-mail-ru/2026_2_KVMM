@@ -1,12 +1,16 @@
+import { actions } from "../../modules/safety";
+import { mountWeekly } from "../../components/Weekly";
+import { filePicker, bindFilePicker, clearFiles } from "../../modules/filePicker";
+import { attachmentsTemplate, uploadAttachments } from "../../modules/attachments";
 import sendIcon from "./icons/send.svg";
 import { api } from "../../modules/api";
-import type { Chat, ChatMessage } from "../../modules/api";
+import type { Chat, ChatMessage, StickerPack } from "../../modules/api";
 import type { Router, RouteParams } from "@nexly/router";
 import { user } from "../../modules/user";
 import { chatSocket } from "../../modules/chatSocket";
 import type { ChatEvent, SendResult } from "../../modules/chatSocket";
 import {
-  chatActivity,
+  bookmark, isSaved, chatActivity,
   chatPartner,
   loadAllChats,
   partnerView,
@@ -24,7 +28,7 @@ const MESSAGES = {
 
 const ERRORS = {
   empty: "Напишите что-то в этот чат",
-  offline: "Нет соединения с сервером, попробуйте еще раз",
+  offline: "Нет связи с сервером. Попробуйте ещё раз.",
   unconfirmed:
     "Сервер не подтвердил отправку. Проверьте историю перед повторной отправкой",
   failed: "Не удалось отправить сообщение",
@@ -35,28 +39,40 @@ const DELETED = "Сообщение удалено";
 const MAX_LENGTH = 256;
 const LOAD_OLDER_OFFSET = 80;
 const STICK_TO_BOTTOM = 120;
+const CHAT_UID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /**
  * Пузырь сообщения: свои справа, чужие слева, удалённые — серым курсивом. Текст экранируется.
  * @param message Сообщение.
  * @param myUid UUID текущего пользователя.
  * @param parent Сообщение, на которое ответили.
+ * @param saved Открыто ли Избранное.
  * @returns Разметка сообщения.
  */
-function messageTemplate(message: ChatMessage, myUid: string, parent?: ChatMessage): string {
+function messageTemplate(message: ChatMessage, myUid: string, parent?: ChatMessage, saved = false): string {
+  const post = message.saved_post;
   const mine = message.author_uid === myUid ? " conversation__message_mine" : "";
-  const text =
-    message.message_text === null
-      ? `<p class="conversation__text conversation__text_deleted">${DELETED}</p>`
-      : `<p class="conversation__text">${escapeHtml(message.message_text)}</p>`;
+  const hasContent = Boolean(message.sticker || message.attachments?.length);
+  const text = message.message_text === null
+    ? (hasContent ? "" : `<p class="conversation__text conversation__text_deleted">${DELETED}</p>`)
+    : `<p class="conversation__text">${escapeHtml(message.message_text)}</p>`;
+  const editableText = message.author_uid === myUid && !post && !message.repost_from ? message.message_text ?? "" : "";
   return `
     <li class="conversation__message${mine}" data-uid="${escapeHtml(message.uid)}">
-      ${message.reply_from ? `
-        <blockquote class="conversation__quote">${escapeHtml(parent?.message_text ?? "Исходное сообщение недоступно")}</blockquote>
-      ` : ""}
-      ${text}
+      <div class="conversation__message-main">
+        <div class="conversation__message-content">
+          ${message.reply_from || message.repost_from ? `
+            <blockquote class="conversation__quote">${escapeHtml(parent?.sticker ? "Стикер" : parent?.attachments?.length ? "Вложение" : parent?.message_text ?? "Исходное сообщение недоступно")}</blockquote>
+          ` : ""}
+          ${text}
+          ${attachmentsTemplate(message.attachments)}
+          ${message.sticker ? `<img class="conversation__sticker" src="${escapeHtml(message.sticker.image_url)}" alt="${escapeHtml(message.sticker.description || "Стикер")}" loading="lazy">` : ""}
+          ${post ? `<blockquote class="conversation__quote"><a data-link href="${post.community?"/communities/"+encodeURIComponent(post.community):"/profile/"+encodeURIComponent(post.profile ?? "")}">К автору публикации</a><p class="conversation__text">${escapeHtml(post.text)}</p>${attachmentsTemplate(post.files)}</blockquote>` : ""}
+        </div>
+        ${actions(message.author_uid, saved ? "note" : "message", message.uid, editableText)}
+      </div>
       <div class="conversation__message-meta">
-        ${message.message_text !== null ? '<button class="conversation__reply" type="button" data-action="reply">Ответить</button>' : ""}
+        ${message.message_text !== null || hasContent ? '<button class="conversation__reply" type="button" data-action="reply">Ответить</button>' : ""}
         <time class="conversation__date" datetime="${escapeHtml(message.created_at)}">${formatDate(message.created_at)}</time>
       </div>
     </li>
@@ -78,7 +94,7 @@ function railTemplate(chat: Chat, myUid: string, currentUid: string): string {
   return `
     <li class="conversation__rail-item">
       <a class="conversation__chat${modifier}" href="/chats/${encodeURIComponent(chat.uid)}" data-link draggable="false" title="${escapeHtml(name)}" aria-label="${escapeHtml(name)}"${current}>
-        ${avatarTemplate("conversation", name, avatarPath)}
+        ${isSaved(chat) ? bookmark : avatarTemplate("conversation", name, avatarPath)}
       </a>
     </li>
   `;
@@ -102,11 +118,17 @@ const TEMPLATE = `
       </div>
       <form class="conversation__form" novalidate>
         <textarea class="conversation__input" name="message" rows="1" maxlength="${MAX_LENGTH}" placeholder="Введите текст сообщения" aria-label="Сообщение"></textarea>
+        <button class="conversation__stickers-toggle" type="button" aria-expanded="false" aria-controls="conversation-stickers">Стикеры</button>
         <button class="conversation__send" type="submit" aria-label="Отправить">
           <img class="conversation__send-icon" src="${sendIcon}" width="21" height="21" alt="" draggable="false">
         </button>
+        ${filePicker}
       </form>
       <p class="conversation__error" role="alert"></p>
+      <section class="conversation__stickers" id="conversation-stickers" hidden aria-label="Стикеры">
+        <p class="conversation__stickers-status" role="status"></p>
+        <div class="conversation__sticker-packs"></div>
+      </section>
     </div>
   </section>
 `;
@@ -116,10 +138,16 @@ const TEMPLATE = `
  */
 export class ConversationPage {
   #parent: HTMLElement;
+  #stopWeekly?: () => void;
   #router: Router;
   #chatUid: string;
+  #saved = false;
+  #restricted = "";
+  #accessTimer = 0;
   #root!: HTMLElement;
   #rail!: HTMLElement;
+  #railItems = new Map<string, {markup: string; element: HTMLElement}>();
+  #loadingChats = false;
   #header!: HTMLElement;
   #scroller!: HTMLElement;
   #list!: HTMLElement;
@@ -159,17 +187,33 @@ export class ConversationPage {
    */
   render(): void {
     const main = new AppLayout(this.#parent, this.#router, "messages").render();
+    if (!CHAT_UID.test(this.#chatUid)) {
+      this.#router.navigate("/chats", true);
+      return;
+    }
     main.insertAdjacentHTML("beforeend", TEMPLATE);
     const root = main.lastElementChild as HTMLElement;
     const find = <T extends Element>(selector: string) =>
       root.querySelector(selector) as T;
     this.#root = root;
     this.#rail = find(".conversation__chats");
+    this.#rail.addEventListener("click", (event) => {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+        return;
+      }
+      const link = event.target instanceof Element
+        ? event.target.closest<HTMLAnchorElement>('.conversation__chat[aria-current="page"]')
+        : null;
+      if (link) {
+        event.preventDefault();
+      }
+    });
     this.#header = find(".conversation__header");
     this.#scroller = find(".conversation__messages");
     this.#list = find(".conversation__list");
     this.#notice = find(".conversation__notice");
     this.#form = find(".conversation__form");
+    bindFilePicker(this.#form);
     this.#input = find(".conversation__input");
     this.#send = find(".conversation__send");
     this.#error = find(".conversation__error");
@@ -203,6 +247,19 @@ export class ConversationPage {
       },
       true,
     );
+    const panel = find<HTMLElement>(".conversation__stickers");
+    const toggle = find<HTMLButtonElement>(".conversation__stickers-toggle");
+    toggle.addEventListener("click", () => {
+      panel.hidden = !panel.hidden;
+      toggle.setAttribute("aria-expanded", String(!panel.hidden));
+      if (!panel.hidden) {void this.#loadStickerPacks();}
+    });
+    panel.addEventListener("click", (event) => {
+      const button = (event.target as Element).closest<HTMLButtonElement>("button[data-sticker],button[data-pack]");
+      if (!button) {return;}
+      if (button.dataset.sticker) {void this.#sendSticker(button.dataset.sticker);}
+      if (button.dataset.pack) {void this.#changeStickerPack(button.dataset.pack, button.dataset.installed !== "true");}
+    });
     this.#form.addEventListener("submit", (event) => {
       event.preventDefault();
       this.#submit();
@@ -223,6 +280,7 @@ export class ConversationPage {
       }
     });
 
+    this.#stopWeekly = mountWeekly(this.#parent, "chat", this.#chatUid);
     this.#unsubscribe = chatSocket.onEvent((event) => this.#onEvent(event));
     chatSocket.refresh([this.#chatUid]);
     const chats = recentChats(this.#chatUid);
@@ -233,6 +291,7 @@ export class ConversationPage {
     } else {
       void this.#loadChats();
     }
+    this.#accessTimer=window.setInterval(()=>{if(!document.hidden && !this.#saved){void this.#checkAccess();}},15000);
     this.#loadOlder();
   }
 
@@ -240,6 +299,8 @@ export class ConversationPage {
    * Отписывается от сокета и игнорирует ответы после ухода со страницы.
    */
   destroy(): void {
+    window.clearInterval(this.#accessTimer);
+    this.#stopWeekly?.();
     this.#isDestroyed = true;
     this.#unsubscribe?.();
   }
@@ -264,7 +325,10 @@ export class ConversationPage {
    * Загружает все чаты для левой колонки и шапки собеседника.
    */
   async #loadChats(): Promise<void> {
+    if (this.#loadingChats) {return;}
+    this.#loadingChats = true;
     const { status, data } = await loadAllChats();
+    this.#loadingChats = false;
     if (this.#isDestroyed) {
       return;
     }
@@ -272,7 +336,8 @@ export class ConversationPage {
       this.#goToLogin();
       return;
     }
-    this.#chats = data ?? [];
+    if (status !== 200 || !data) {return;}
+    this.#chats = data;
     this.#renderRail();
     this.#renderHeader();
   }
@@ -282,19 +347,64 @@ export class ConversationPage {
    */
   #renderRail(): void {
     this.#chats.sort((a, b) => chatActivity(b) - chatActivity(a));
-    this.#rail.innerHTML = this.#chats
-      .map((chat) => railTemplate(chat, this.#myUid, this.#chatUid))
-      .join("");
+    const active = new Set(this.#chats.map(chat => chat.uid));
+    for (const [uid, item] of this.#railItems) {
+      if (!active.has(uid)) {
+        item.element.remove();
+        this.#railItems.delete(uid);
+      }
+    }
+    let position = this.#rail.firstElementChild;
+    for (const chat of this.#chats) {
+      const markup = railTemplate(chat, this.#myUid, this.#chatUid);
+      let item = this.#railItems.get(chat.uid);
+      if (!item || item.markup !== markup) {
+        const template = document.createElement("template");
+        template.innerHTML = markup;
+        const element = template.content.firstElementChild as HTMLElement;
+        if (item?.element === position) {position = position.nextElementSibling;}
+        item?.element.remove();
+        item = {markup, element};
+        this.#railItems.set(chat.uid, item);
+      }
+      if (item.element !== position) {this.#rail.insertBefore(item.element, position);}
+      position = item.element.nextElementSibling;
+    }
   }
 
   /**
    * Показывает в шапке собеседника со ссылкой на его страницу. В чате с собой ссылка ведёт в свой профиль.
    */
+  async #checkAccess(): Promise<void> {
+    const chat=this.#chats.find(c=>c.uid===this.#chatUid);
+    const person=chat?.participants?.[0];
+    if(!person || this.#saved){return;}
+    const res=await api.profileByUid(person.uid);
+    if(this.#isDestroyed || res.status!==200 || !res.data){return;}
+    const state=res.data;
+    if(Boolean(state.interaction_disabled)!==Boolean(person.interaction_disabled)||Boolean(state.blocked_by_me)!==Boolean(person.blocked_by_me)){
+      Object.assign(person,{profile_name:state.profile_name,surname:state.surname,patronymic:state.patronymic});
+      person.interaction_disabled=state.interaction_disabled;
+      person.blocked_by_me=state.blocked_by_me;
+      this.#renderRail();
+      this.#renderHeader();
+    }
+  }
+
   #renderHeader(): void {
     const chat = this.#chats.find((item) => item.uid === this.#chatUid);
     if (!chat) {
       return;
     }
+    this.#saved=isSaved(chat);
+    const person=chat.participants?.[0];
+    this.#restricted=person?.blocked_by_me?"Вы заблокировали этого пользователя":person?.interaction_disabled?"Отправка сообщений недоступна":"";
+    this.#form.inert=Boolean(this.#restricted);
+    if(this.#restricted || this.#error.textContent?.includes("недоступна") || this.#error.textContent?.includes("заблокировали")){
+      this.#setFormDisabled(Boolean(this.#restricted));
+      this.#setError(this.#restricted);
+    }
+    if(this.#messages.size){this.#renderMessages();}
     const partner = chatPartner(chat, this.#myUid);
     const { name, avatarPath } = partnerView(partner);
     const href =
@@ -308,10 +418,10 @@ export class ConversationPage {
         </svg>
       </a>
       <a class="conversation__person" href="${href}" data-link draggable="false">
-        ${avatarTemplate("conversation", name, avatarPath)}
+        ${this.#saved ? bookmark : avatarTemplate("conversation", name, avatarPath)}
         <span class="conversation__name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
       </a>
-      <span class="conversation__presence" title="Статус собеседника пока недоступен">Статус недоступен</span>
+      ${actions(partner?.uid)}
     `;
     this.#header.classList.remove("conversation__header_hidden");
   }
@@ -335,8 +445,12 @@ export class ConversationPage {
       return;
     }
     if (response.status !== 200 || !response.data?.messages) {
+      if (response.status === 403 || response.status === 404) {
+        this.#router.navigate("/chats", true);
+        return;
+      }
       this.#isFailed = true;
-      this.#showNotice(MESSAGES.error);
+      this.#showNotice(response.status === 0 ? ERRORS.offline : MESSAGES.error);
       this.#retry.hidden = false;
       if (isFirst) {
         this.#setFormDisabled(true);
@@ -379,8 +493,8 @@ export class ConversationPage {
     const messages = [...this.#messages.values()];
     this.#list.innerHTML = messages
       .map((message) => {
-        const uid = message.reply_from;
-        return messageTemplate(message, this.#myUid, uid ? this.#messages.get(uid) ?? this.#parents.get(uid) : undefined);
+        const uid = message.reply_from ?? message.repost_from;
+        return messageTemplate(message, this.#myUid, uid ? this.#messages.get(uid) ?? this.#parents.get(uid) : undefined,this.#saved);
       })
       .join("");
     this.#showNotice(messages.length ? "" : MESSAGES.empty);
@@ -416,7 +530,10 @@ export class ConversationPage {
       this.#scroller.scrollTop -
       this.#scroller.clientHeight;
     this.#messages.set(message.uid, message);
-    this.#renderMessages();
+    const parentUid = message.reply_from ?? message.repost_from;
+    const parent = parentUid ? this.#messages.get(parentUid) ?? this.#parents.get(parentUid) : undefined;
+    this.#list.insertAdjacentHTML("beforeend", messageTemplate(message, this.#myUid, parent, this.#saved));
+    this.#showNotice("");
     if (distance < STICK_TO_BOTTOM || message.author_uid === this.#myUid) {
       this.#scrollToBottom();
     }
@@ -427,6 +544,31 @@ export class ConversationPage {
    * @param event Событие сокета.
    */
   #onEvent(event: ChatEvent): void {
+    if (event.type === "message_deleted") {
+      if (event.chat_uid === this.#chatUid) {
+        const changed = this.#messages.delete(event.message.uid);
+        const parentChanged = this.#parents.delete(event.message.uid);
+        if (this.#replyTo?.uid === event.message.uid) { this.#setReply(); }
+        if (changed || parentChanged) { this.#renderMessages(); }
+      }
+      const chat = this.#chats.find((item) => item.uid === event.chat_uid);
+      if (chat?.last_message?.uid === event.message.uid) { void this.#loadChats(); }
+      return;
+    }
+    if (event.type === "message_updated") {
+      const message = this.#messages.get(event.message.uid) ?? this.#parents.get(event.message.uid);
+      if (event.chat_uid === this.#chatUid && message && (!message.updated_at || message.updated_at <= event.message.updated_at)) {
+        message.message_text = event.message.message_text;
+        message.updated_at = event.message.updated_at;
+        this.#renderMessages();
+      }
+      const chat = this.#chats.find((item) => item.uid === event.chat_uid);
+      if (chat?.last_message?.uid === event.message.uid) {
+        chat.last_message.message_text = event.message.message_text;
+        chat.last_message.updated_at = event.message.updated_at;
+      }
+      return;
+    }
     if (event.type !== "message") {
       return;
     }
@@ -445,19 +587,69 @@ export class ConversationPage {
   /**
    * Отправляет сообщение через сокет. Пустое не отправляется, пока идёт отправка, поле и кнопка заблокированы.
    */
+  async #loadStickerPacks(): Promise<void> {
+    const panel = this.#root.querySelector<HTMLElement>(".conversation__stickers");
+    if (!panel) {return;}
+    const status = panel.querySelector<HTMLElement>(".conversation__stickers-status")!;
+    status.textContent = "Загрузка стикеров…";
+    const response = await api.stickerPacks();
+    if (this.#isDestroyed) {return;}
+    if (response.status !== 200 || !response.data || !("packs" in response.data)) {
+      status.textContent = "Не удалось загрузить стикерпаки.";
+      return;
+    }
+    const packs: StickerPack[] = response.data.packs;
+    status.textContent = packs.length ? "" : "Стикерпаков пока нет.";
+    panel.querySelector<HTMLElement>(".conversation__sticker-packs")!.innerHTML = packs.map((pack) => `
+      <section class="conversation__sticker-pack">
+        <div class="conversation__sticker-heading"><strong>${escapeHtml(pack.name)}</strong>
+          <button type="button" data-pack="${escapeHtml(pack.uid)}" data-installed="${pack.installed}">${pack.installed ? "Убрать" : "Добавить"}</button></div>
+        ${pack.installed ? `<div class="conversation__sticker-grid">${pack.stickers.map((sticker) => `<button type="button" data-sticker="${escapeHtml(sticker.uid)}" aria-label="Отправить стикер"><img src="${escapeHtml(sticker.image_url)}" alt="${escapeHtml(sticker.description || "Стикер")}" loading="lazy"></button>`).join("")}</div>` : `<img class="conversation__sticker-cover" src="${escapeHtml(pack.cover_url)}" alt="">`}
+      </section>`).join("");
+  }
+
+  async #changeStickerPack(uid: string, install: boolean): Promise<void> {
+    const response = await api.setStickerPack(uid, install);
+    if (response.status !== 204) {
+      this.#root.querySelector<HTMLElement>(".conversation__stickers-status")!.textContent = "Не удалось изменить стикерпак.";
+      return;
+    }
+    await this.#loadStickerPacks();
+  }
+
+  async #sendSticker(uid: string): Promise<void> {
+    if (this.#send.disabled) {return;}
+    this.#setError("");
+    this.#setFormDisabled(true);
+    const result = await chatSocket.send(this.#chatUid, "", this.#replyTo?.uid, undefined, uid);
+    if (this.#isDestroyed) {return;}
+    this.#setFormDisabled(false);
+    if (result.ok) {
+      this.#setReply();
+      this.#addMessage(result.message);
+    } else {
+      this.#setError(OFFLINE_CODES.has(result.code) ? ERRORS.offline : ERRORS.failed);
+    }
+  }
+
   async #submit(): Promise<void> {
     if (this.#send.disabled) {
       return;
     }
     const text = this.#input.value.trim();
-    if (!text) {
+    const filesInput = this.#form.elements.namedItem("files") as HTMLInputElement;
+    const files = Array.from(filesInput.files ?? []);
+    if (!text && !files.length) {
       this.#setError(ERRORS.empty);
       this.#input.focus();
       return;
     }
     this.#setError("");
     this.#setFormDisabled(true);
-    const result = await chatSocket.send(this.#chatUid, text, this.#replyTo?.uid);
+    let attachments: string[];
+    try { attachments = await uploadAttachments(files); }
+    catch (error) { this.#setFormDisabled(false); this.#setError(error instanceof Error ? error.message : "Не удалось загрузить файлы."); return; }
+    const result = await chatSocket.send(this.#chatUid, text, this.#replyTo?.uid, attachments);
     if (this.#isDestroyed) {
       return;
     }
@@ -473,6 +665,7 @@ export class ConversationPage {
     if (result.ok) {
       this.#setReply();
       this.#input.value = "";
+      clearFiles(this.#form);
       this.#fitInput();
       this.#addMessage(result.message);
       this.#input.focus();
@@ -491,7 +684,7 @@ export class ConversationPage {
     this.#replyTo = message;
     this.#replyDraft.hidden = !message;
     const preview = this.#replyDraft.querySelector("p") as HTMLElement;
-    preview.textContent = message ? `Ответ на: ${message.message_text ?? DELETED}` : "";
+    preview.textContent = message ? `Ответ на: ${message.sticker ? "Стикер" : message.attachments?.length ? "Вложение" : message.message_text ?? DELETED}` : "";
   }
 
   /**
@@ -499,7 +692,7 @@ export class ConversationPage {
    * @param message Текст ошибки или пустая строка.
    */
   #setError(message: string): void {
-    this.#error.textContent = message;
+    this.#error.textContent = this.#restricted || message;
     this.#form.classList.toggle("conversation__form_error", Boolean(message));
   }
 
@@ -508,8 +701,10 @@ export class ConversationPage {
    * @param isDisabled Заблокировать ли.
    */
   #setFormDisabled(isDisabled: boolean): void {
+    isDisabled ||= Boolean(this.#restricted);
     this.#input.readOnly = isDisabled;
     this.#send.disabled = isDisabled;
+    this.#form.querySelector("fieldset")!.disabled = isDisabled;
   }
 
   /**

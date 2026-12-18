@@ -35,6 +35,26 @@ textarea {
 }
 
 input,
+select,
+textarea {
+  color: inherit;
+}
+
+[data-theme="dark"] {
+  .sidebar__item:not([aria-current="page"]) .sidebar__icon,
+  .post__edit-icon,
+  img.post__action-icon,
+  .conversation__send-icon {
+    filter: invert(1);
+  }
+
+  .sidebar__badge,
+  .search-results__tabs a[aria-current] {
+    background: var(--color-primary);
+  }
+}
+
+input,
 textarea {
   cursor: text;
 }
@@ -68,6 +88,12 @@ input[type="file"] {
   }
 }
 
+@media (max-width: 767px) {
+  .scroll-top {
+    bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+}
+
 @keyframes appear-late {
   from {
     opacity: 0;
@@ -76,4 +102,23 @@ input[type="file"] {
   to {
     opacity: 1;
   }
+}
+
+.attachment-link {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--color-primary);
+}
+
+.attachment {
+  min-width: 0;
+}
+
+.attachment-preview {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 480px;
+  border-radius: var(--radius-field);
+  object-fit: contain;
 }

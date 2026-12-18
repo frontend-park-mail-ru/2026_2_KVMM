@@ -5,8 +5,12 @@ import { postRuntime } from "./modules/postRuntime";
 import { chatSocket } from "./modules/chatSocket";
 import { friendRequests } from "./modules/friendRequests";
 import { network } from "./modules/network";
+import { clearOfflineFeed, offlineFeedTemplate } from "./modules/offlineFeed";
 import { renderOfflineBanner } from "./components/OfflineBanner/OfflineBanner";
 import { watchAvatars } from "./modules/avatar";
+import { social } from "./modules/social";
+import "./styles/social.scss";
+import { initTheme } from "./modules/theme";
 import { Router } from "@nexly/router";
 import { LoginPage } from "./pages/LoginPage/LoginPage";
 import { SignupPage } from "./pages/SignupPage/SignupPage";
@@ -53,6 +57,7 @@ const routes: Record<string, Route> = {
   "/signup/code": emailCodeRoute(SIGNUP_STEPS[0], false),
   "/feed": { page: FeedPage, auth: true },
   "/search": { page: SearchPage, auth: true },
+  "/account": { page: SettingsPage, auth: true },
   "/settings": { page: SettingsPage, auth: true },
   "/communities": { page: CommunitiesPage, auth: true },
   "/communities/create": { page: CommunityFormPage, auth: true },
@@ -71,8 +76,9 @@ const routes: Record<string, Route> = {
   },
 };
 
+const root = document.getElementById("root") as HTMLElement;
 const router = new Router(
-  document.getElementById("root") as HTMLElement,
+  root,
   routes,
   {
     isAuthorized: () => user.isAuthorized,
@@ -82,6 +88,8 @@ const router = new Router(
 );
 
 user.onChange(() => {
+  clearOfflineFeed(user.profile?.uid);
+  social.reset();
   void postRuntime.refresh();
   if (user.isAuthorized) {
     chatSocket.start();
@@ -93,9 +101,26 @@ user.onChange(() => {
   }
 });
 
+initTheme();
+const syncSnow = (): void => {
+  document.documentElement.classList.toggle("snow-enabled", postRuntime.snowEnabled);
+};
+postRuntime.onChange(syncSnow);
+syncSnow();
 postRuntime.watch();
+social.watch();
 renderOfflineBanner(document.body);
 watchAvatars();
+document.addEventListener("play", ({ target }) => {
+  if (!(target instanceof HTMLVideoElement) || target.paused) {
+    return;
+  }
+  for (const video of document.querySelectorAll("video")) {
+    if (video !== target && !video.paused) {
+      video.pause();
+    }
+  }
+}, { capture: true });
 const scrollTopButton = document.createElement("button");
 scrollTopButton.className = "scroll-top";
 scrollTopButton.type = "button";
@@ -110,16 +135,45 @@ window.addEventListener("scroll", () => {
 scrollTopButton.addEventListener("click", () => {
   window.scrollTo({
     top: 0,
-    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    behavior: document.documentElement.classList.contains("no-motion") || window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
   });
 });
 if (SERVICE_WORKER) {
   network.registerWorker();
 }
 
-const { status, data } = await api.me();
-if (status === 200 && isSession(data)) {
-  user.set(data);
+let checkingSession = false;
+async function startApp(): Promise<void> {
+  if (checkingSession) {return;}
+  checkingSession = true;
+  const retry = root.querySelector<HTMLButtonElement>(".offline-startup button, .offline-feed button");
+  if (retry) {retry.disabled = true;}
+  const { status, data } = await api.me();
+  checkingSession = false;
+  if (status === 0 || status >= 500) {
+    if (!retry) {
+      const savedFeed = status === 0 && location.pathname === "/feed" ? offlineFeedTemplate() : "";
+      root.innerHTML = savedFeed || `
+        <section class="offline-startup">
+          <h1>Не удалось подключиться к Nexly</h1>
+          <p>Проверьте подключение и повторите попытку.</p>
+          <button class="button button_outline" type="button">Повторить попытку</button>
+        </section>`;
+      root.querySelector("button")!.addEventListener("click", () => void startApp());
+    } else {
+      retry.disabled = false;
+    }
+    return;
+  }
+  window.removeEventListener("online", startApp);
+  root.querySelector(".offline-startup, .offline-feed")?.remove();
+  if (status === 200 && isSession(data)) {
+    user.set(data);
+  } else {
+    clearOfflineFeed();
+  }
+  router.start();
 }
 
-router.start();
+window.addEventListener("online", startApp);
+await startApp();

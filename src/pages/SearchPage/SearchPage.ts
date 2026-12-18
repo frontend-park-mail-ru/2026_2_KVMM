@@ -1,3 +1,4 @@
+import { actions } from "../../modules/safety";
 import type { Router } from "@nexly/router";
 import { escapeHtml, nextCursor } from "@nexly/utils";
 import { AppLayout } from "../../components/AppLayout/AppLayout";
@@ -26,7 +27,7 @@ function resultRow(href: string, avatar: string, title: string, description: str
           <span class="search-results__name">${escapeHtml(title)}</span>
           ${description ? `<span class="search-results__description">${escapeHtml(description)}</span>` : ""}
         </span>
-      </a>
+      </a>${href.startsWith("/profile/") ? actions(href.slice(9)) : ""}
     </li>
   `;
 }

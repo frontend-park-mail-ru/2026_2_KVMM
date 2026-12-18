@@ -21,7 +21,7 @@ export function communityPath(uid: string): string {
 export function communityAvatar(community?: Pick<Community, "community_name" | "avatar_url">): string {
   return community?.avatar_url
     ? avatarTemplate("community", community.community_name, community.avatar_url)
-    : `<span class="community__avatar community__avatar_default"><img class="community__placeholder" src="${placeholder}" alt=""></span>`;
+    : `<span class="community__avatar community__avatar_default winter-avatar"><img class="community__placeholder" src="${placeholder}" alt=""></span>`;
 }
 
 /**

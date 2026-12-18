@@ -1,3 +1,4 @@
+import { actions } from "../../modules/safety";
 import { api } from "../../modules/api";
 import type { ApiResult, Profile, ProfileInterest } from "../../modules/api";
 import type { Router, RouteParams } from "@nexly/router";
@@ -48,7 +49,7 @@ const ACTIONS: Record<RelationStatus, string> = {
   friend: button("remove", "Удалить из друзей", " button_alert"),
 };
 
-const WRITE_BUTTON = `<button class="button button_pill" type="button" data-action="write"><img src="${messageIcon}" alt="">Написать сообщение</button>`;
+const WRITE_BUTTON = `<button class="button button_pill" type="button" data-action="write"><i class="profile-symbol" style="--symbol:url(${messageIcon})" aria-hidden="true"></i>Написать сообщение</button>`;
 
 const NEXT_RELATION: Record<string, RelationStatus> = {
   add: "sent",
@@ -71,6 +72,7 @@ export class UserPage {
   #avatarPath: string | null = null;
   #interests: ProfileInterest[] = [];
   #details: Partial<Pick<Profile, "bio" | "birthday" | "city" | "education" | "workplace" | "nickname" | "email" | "phone_number">> = {};
+  #limited=false;
   #relation: RelationStatus | null = null;
   #error = "";
   #isPostsLoaded = false;
@@ -158,14 +160,14 @@ export class UserPage {
   #renderCard(): void {
     const buttons =
       WRITE_BUTTON + (this.#relation ? ACTIONS[this.#relation] : "");
-    const error = `<p class="profile-card__error" role="alert">${escapeHtml(this.#error)}</p>`;
+    const error = this.#error ? `<p class="profile-card__error" role="alert">${escapeHtml(this.#error)}</p>` : "";
     this.#card = replaceProfileCard(this.#card, {
       name: this.#name,
       avatarPath: this.#avatarPath,
       interests: this.#interests,
       ...this.#details,
-      actionPlacement: "below",
-      actions: this.#isMissing ? "" : buttons + error,
+      headerActions: this.#isMissing ? "" : actions(this.#profileUid),
+      actions: this.#isMissing ? "" : (this.#limited ? "" : buttons) + error,
     });
   }
 
@@ -229,6 +231,7 @@ export class UserPage {
       return;
     }
     const profile = status === 200 ? data : null;
+    this.#limited=Boolean(profile?.interaction_disabled);
     this.#details = {
       bio: profile?.bio,
       birthday: profile?.birthday,

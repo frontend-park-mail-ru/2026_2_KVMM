@@ -54,3 +54,7 @@
     }
   }
 }
+
+[data-theme="dark"] .file-field__icon {
+  filter: brightness(0) invert(1);
+}

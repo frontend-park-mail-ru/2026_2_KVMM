@@ -1,3 +1,4 @@
+import { postRuntime } from "../../modules/postRuntime";
 import type { Profile, ProfileInterest, ProfileUpdate } from "../../modules/api";
 import { escapeHtml } from "@nexly/utils";
 import { fieldConfigs } from "../../modules/profileFields";
@@ -8,7 +9,6 @@ import { Input } from "../Input/Input";
 import { FileField } from "../FileField/FileField";
 import avatarPlaceholder from "../../pages/SignupPage/avatar-placeholder.svg";
 import interestCloseIcon from "./icons/interest-close.svg";
-import interestPlusIcon from "./icons/interest-plus.svg";
 
 const MAIN_FIELDS = [
   "phone_number",
@@ -228,6 +228,7 @@ export class ProfileEditor {
    */
   open(profile: Profile, avatarUrl: string, interests: ProfileInterest[]): void {
     this.#avatarUrl = avatarUrl;
+    this.#interestsPanel.hidden = !postRuntime.settingsEnabled;
     this.#initialInterests = interests.map((interest) => ({ ...interest }));
     this.#interests = interests.map((interest) => ({ ...interest, isNew: false }));
     this.#isAddingInterest = false;
@@ -385,7 +386,7 @@ export class ProfileEditor {
       <p class="profile-editor__interests-title">Интересы:</p>
       <div class="profile-editor__interest-row">
         <ul class="profile-editor__interest-list">${tags}</ul>
-        ${canAdd ? `<button class="profile-editor__interest-add" type="button" data-action="add-interest" aria-label="Добавить интерес"><img src="${interestPlusIcon}" width="21" height="21" alt=""></button>` : ""}
+        ${canAdd ? `<button class="profile-editor__interest-add" type="button" data-action="add-interest" aria-label="Добавить интерес"><svg width="21" height="21" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10H17M10 3V17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>` : ""}
         ${this.#isAddingInterest ? '<input class="profile-editor__interest-input" maxlength="32" autocomplete="off" placeholder="Новый интерес" aria-label="Новый интерес">' : ""}
       </div>
       <p class="profile-editor__interest-note">${this.#interests.length >= 20 ? "Можно добавить не более 20 интересов." : ""}</p>

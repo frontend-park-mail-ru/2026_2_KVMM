@@ -1,5 +1,6 @@
+import { actions as personMenu } from "../../modules/safety";
 import type { ApiResult, ShortProfile } from "../../modules/api";
-import { escapeHtml, nextOffset } from "@nexly/utils";
+import { escapeHtml } from "@nexly/utils";
 import { displayName } from "../../modules/profileName";
 import { avatarTemplate } from "../../modules/avatar";
 import { people } from "../../modules/people";
@@ -19,17 +20,18 @@ export interface PersonAction {
 export interface PeoplePage {
   people: ShortProfile[];
   has_more: boolean;
-  next_cursor?: number;
+  next_cursor?: string;
 }
 
 /**
- * Настройки секции: заголовок, кнопки в строках, загрузка страницы по смещению и обработчик нажатий.
+ * Настройки секции с UUID-курсором: заголовок, кнопки в строках, загрузка и обработчик нажатий.
  */
 export interface PeopleSectionConfig {
   title: string;
   actions: PersonAction[];
+  canRemoveFriend?: boolean;
   emptyMessage?: string;
-  load: (cursor: number) => Promise<ApiResult<PeoplePage>>;
+  load: (cursor: string) => Promise<ApiResult<PeoplePage>>;
   onAction?: (action: string, person: ShortProfile) => void;
 }
 
@@ -55,12 +57,12 @@ function template(title: string): string {
 /**
  * Строка человека: ссылка на его страницу с аватаркой и именем и кнопки действий справа.
  * @param person Короткий профиль.
- * @param actions Кнопки строки.
+ * @param config Настройки кнопок и меню строки.
  * @returns Разметка строки.
  */
-function itemTemplate(person: ShortProfile, actions: PersonAction[]): string {
+function itemTemplate(person: ShortProfile, config: PeopleSectionConfig): string {
   const name = displayName(person);
-  const buttons = actions
+  const buttons = config.actions
     .map(
       ({ name: action, label, kind }) =>
         `<button class="people__button people__button_${kind}" type="button" data-action="${action}">${escapeHtml(label)}</button>`,
@@ -72,7 +74,7 @@ function itemTemplate(person: ShortProfile, actions: PersonAction[]): string {
         ${avatarTemplate("people", name, person.avatar_url ?? person.avatar_urls ?? "")}
         <span class="people__name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
       </a>
-      <span class="people__actions">${buttons}</span>
+      <span class="people__actions">${personMenu(person.uid, config.canRemoveFriend ? "friend" : "profile")}${buttons}</span>
     </li>
   `;
 }
@@ -89,7 +91,8 @@ export class PeopleSection {
   #empty!: HTMLElement;
   #more!: HTMLButtonElement;
   #people = new Map<string, ShortProfile>();
-  #cursor = 0;
+  #cursor = "";
+  #seenCursors = new Set<string>();
   #hasMore = false;
 
   /**
@@ -134,6 +137,13 @@ export class PeopleSection {
         this.#config.onAction?.(button.dataset.action ?? "", person);
       }
     });
+    this.#list.addEventListener("remove-friend", (event) => {
+      const uid = (event.target as Element).closest<HTMLElement>("[data-uid]")?.dataset.uid;
+      const person = uid ? this.#people.get(uid) : undefined;
+      if (person && this.#config.canRemoveFriend) {
+        this.#config.onAction?.("remove", person);
+      }
+    });
   }
 
   /**
@@ -162,10 +172,12 @@ export class PeopleSection {
     data.people
       .filter((person) => !this.#people.has(person.uid))
       .forEach((person) => this.#append(person, "beforeend"));
-    ({ cursor: this.#cursor, hasMore: this.#hasMore } = nextOffset(
-      this.#cursor,
-      data,
-    ));
+    const nextCursor = data.next_cursor ?? "";
+    this.#hasMore = data.has_more && nextCursor !== "" && !this.#seenCursors.has(nextCursor);
+    if (this.#hasMore) {
+      this.#seenCursors.add(nextCursor);
+      this.#cursor = nextCursor;
+    }
     this.#update();
     this.#more.textContent = "Смотреть ещё";
     if (this.#config.emptyMessage && this.count === 0) {
@@ -204,11 +216,7 @@ export class PeopleSection {
     if (this.#more.disabled || this.#list.querySelector("button:disabled")) {
       return;
     }
-    const limit = Math.max(this.#cursor, pageSize);
-    if (hasMore && people.length < limit) {
-      return;
-    }
-    const visible = people.slice(0, limit);
+    const visible = people.slice(0, pageSize);
     const previous = [...this.#people.keys()];
     if (
       previous.length !== visible.length ||
@@ -218,13 +226,17 @@ export class PeopleSection {
       this.#list.replaceChildren();
       visible.forEach((person) => this.#append(person, "beforeend"));
     }
-    this.#cursor = visible.length;
-    this.#hasMore = hasMore || people.length > visible.length;
+    const nextCursor = hasMore && visible.length > 0
+      ? visible[visible.length - 1].uid
+      : "";
+    this.#cursor = nextCursor;
+    this.#seenCursors = new Set(nextCursor ? [nextCursor] : []);
+    this.#hasMore = nextCursor !== "";
     this.#update();
   }
 
   /**
-   * Добавляет человека в начало, например после принятой заявки. Смещение сдвигается, чтобы следующая страница не повторила его.
+   * Добавляет человека в начало, например после принятой заявки.
    * @param person Краткий профиль.
    */
   prepend(person: ShortProfile): void {
@@ -232,12 +244,11 @@ export class PeopleSection {
       return;
     }
     this.#append(person, "afterbegin");
-    this.#cursor += 1;
     this.#update();
   }
 
   /**
-   * Убирает человека из списка. Смещение сдвигается назад, чтобы следующая страница никого не пропустила.
+   * Убирает человека из списка и при необходимости сдвигает курсор к последней видимой строке.
    * @param uid UUID профиля.
    */
   remove(uid: string): void {
@@ -245,7 +256,10 @@ export class PeopleSection {
       return;
     }
     this.#list.querySelector(`[data-uid="${CSS.escape(uid)}"]`)?.remove();
-    this.#cursor = Math.max(0, this.#cursor - 1);
+    if (this.#hasMore) {
+      this.#cursor = [...this.#people.values()].at(-1)?.uid ?? "";
+      this.#seenCursors = new Set(this.#cursor ? [this.#cursor] : []);
+    }
     this.#update();
   }
 
@@ -281,7 +295,7 @@ export class PeopleSection {
     });
     this.#list.insertAdjacentHTML(
       position,
-      itemTemplate(person, this.#config.actions),
+      itemTemplate(person, this.#config),
     );
   }
 

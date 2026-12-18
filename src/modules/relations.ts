@@ -1,6 +1,5 @@
 import { api } from "./api";
 import type { ApiResult, RelationshipsResponse, ShortProfile } from "./api";
-import { nextOffset } from "@nexly/utils";
 
 /**
  * Связь текущего пользователя с человеком: нет связи, входящая заявка, отправленная заявка или дружба.
@@ -17,19 +16,20 @@ export interface RelationResult {
 }
 
 /**
- * Ищет человека в списке связей, проходя страницы по смещению.
- * @param load Загрузка страницы списка по смещению.
+ * Ищет человека в списке связей, проходя страницы по UUID-курсору.
+ * @param load Загрузка страницы списка по UUID-курсору.
  * @param profileUid UUID человека.
  * @returns Статус последнего запроса и найденная связь, если есть.
  */
 async function scan(
-  load: (cursor: number) => Promise<ApiResult<RelationshipsResponse>>,
+  load: (cursor: string) => Promise<ApiResult<RelationshipsResponse>>,
   profileUid: string,
 ): Promise<{
   status: number;
   found?: RelationshipsResponse["relationships"][number];
 }> {
-  let cursor = 0;
+  let cursor = "";
+  const seenCursors = new Set<string>();
   for (;;) {
     const { status, data } = await load(cursor);
     if (status !== 200 || !data?.relationships) {
@@ -38,11 +38,12 @@ async function scan(
     const found = data.relationships.find(
       (relationship) => relationship.profile.uid === profileUid,
     );
-    const next = nextOffset(cursor, data);
-    if (found || !next.hasMore) {
+    const nextCursor = data.has_more ? data.next_cursor ?? "" : "";
+    if (found || nextCursor === "" || seenCursors.has(nextCursor)) {
       return { status, found };
     }
-    cursor = next.cursor;
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
   }
 }
 
@@ -55,18 +56,20 @@ export async function loadIncomingUids(): Promise<{
   uids: Set<string>;
 }> {
   const uids = new Set<string>();
-  let cursor = 0;
+  let cursor = "";
+  const seenCursors = new Set<string>();
   for (;;) {
     const { status, data } = await api.incomingRequests(cursor);
     if (status !== 200 || !data?.relationships) {
       return { status, uids };
     }
     data.relationships.forEach(({ profile }) => uids.add(profile.uid));
-    const next = nextOffset(cursor, data);
-    if (!next.hasMore) {
+    const nextCursor = data.has_more ? data.next_cursor ?? "" : "";
+    if (nextCursor === "" || seenCursors.has(nextCursor)) {
       return { status, uids };
     }
-    cursor = next.cursor;
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
   }
 }
 

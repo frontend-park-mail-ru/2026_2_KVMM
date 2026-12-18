@@ -1,8 +1,13 @@
+import { mountWeekly } from "../../components/Weekly";
 import { api } from "../../modules/api";
 import type { Router } from "@nexly/router";
 import { user } from "../../modules/user";
 import { AppLayout } from "../../components/AppLayout/AppLayout";
 import { PostList } from "../../components/PostList/PostList";
+import { mountSnowbank } from "../../modules/snow";
+import { postRuntime } from "../../modules/postRuntime";
+import { social } from "../../modules/social";
+import { saveOfflineFeed } from "../../modules/offlineFeed";
 
 const MESSAGES = {
   loading: "Загружаем ленту",
@@ -12,12 +17,15 @@ const MESSAGES = {
 };
 
 /**
- * Страница ленты: шапка с выходом, меню разделов, посты всех пользователей, подгрузка при прокрутке и кнопка «Показать новые посты», когда появились свежие.
+ * Страница ленты: меню разделов, посты всех пользователей и подгрузка при прокрутке.
  */
 export class FeedPage {
   #parent: HTMLElement;
+  #stopWeekly?: () => void;
   #router: Router;
   #list: PostList | null = null;
+  #stopSnow?: () => void;
+  #stopSnowWatch?: () => void;
 
   /**
    * @param parent Контейнер страницы.
@@ -33,8 +41,27 @@ export class FeedPage {
    */
   render(): void {
     const main = new AppLayout(this.#parent, this.#router, "feed").render();
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const { deviceMemory, connection } = navigator as Navigator & {
+      deviceMemory?: number;
+      connection?: EventTarget & { readonly saveData?: boolean };
+    };
+    const enoughResources = (navigator.hardwareConcurrency || 2) >= 4 && (deviceMemory ?? 4) >= 4;
+    const syncSnowbank = (): void => {
+      if (postRuntime.snowEnabled && social.settings?.general.animations_enabled !== false &&
+          enoughResources && !reducedMotion.matches && !connection?.saveData) {
+        this.#stopSnow ??= mountSnowbank(main);
+      } else {
+        this.#stopSnow?.();
+        this.#stopSnow = undefined;
+      }
+    };
     this.#list = new PostList(main, {
       load: (cursor, limit) => api.feed(cursor, limit),
+      onPageLoaded: (posts, cursor) => {
+        const owner = user.profile?.uid;
+        if (owner) {saveOfflineFeed(owner, posts, Boolean(cursor));}
+      },
       messages: MESSAGES,
       fill: true,
       watchNew: true,
@@ -45,12 +72,24 @@ export class FeedPage {
       },
     });
     this.#list.render();
+    this.#stopWeekly = mountWeekly(this.#parent.querySelector(".app-layout__discovery")!, "feed");
+    const stopSettingsWatch = social.subscribe(syncSnowbank);
+    reducedMotion.addEventListener("change", syncSnowbank);
+    connection?.addEventListener("change", syncSnowbank);
+    this.#stopSnowWatch = () => {
+      stopSettingsWatch();
+      reducedMotion.removeEventListener("change", syncSnowbank);
+      connection?.removeEventListener("change", syncSnowbank);
+    };
   }
 
   /**
    * Снимает подгрузку при прокрутке и игнорирует ответы, пришедшие после ухода со страницы.
    */
   destroy(): void {
+    this.#stopWeekly?.();
     this.#list?.destroy();
+    this.#stopSnowWatch?.();
+    this.#stopSnow?.();
   }
 }

@@ -1,0 +1,158 @@
+:root {
+  --snow-bright: #fff;
+  --snow-shadow: #8dadd3;
+}
+
+[data-theme="dark"] {
+  --snow-bright: #edf5ff;
+  --snow-shadow: #8b9bc8;
+}
+
+.app-layout__snow::before,
+.app-layout__snow::after {
+  --flake-tile: 212px;
+  content: "";
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 8% 16%, var(--snow-bright) 1.6px, var(--snow-shadow) 2px, transparent 3.2px),
+    radial-gradient(circle at 21% 69%, var(--snow-bright) 1.7px, transparent 3px),
+    radial-gradient(circle at 34% 39%, var(--snow-bright) 1.3px, var(--snow-shadow) 1.9px, transparent 2.8px),
+    radial-gradient(circle at 53% 83%, var(--snow-bright) 2px, var(--snow-shadow) 2.4px, transparent 3.5px),
+    radial-gradient(circle at 58% 11%, var(--snow-bright) 1.6px, transparent 2.8px),
+    radial-gradient(circle at 71% 63%, var(--snow-bright) 1.7px, var(--snow-shadow) 2px, transparent 3px),
+    radial-gradient(circle at 85% 43%, var(--snow-bright) 1.6px, transparent 2.6px),
+    radial-gradient(circle at 96% 95%, var(--snow-bright) 1.3px, transparent 2.5px);
+  background-size: var(--flake-tile) var(--flake-tile);
+  animation: snowfall 6s linear infinite;
+}
+
+.app-layout__snow {
+  display: none;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+
+  &::before,
+  &::after {
+    position: absolute;
+    inset: 0;
+  }
+}
+
+.snow-enabled .app-layout__snow {
+  display: block;
+}
+
+.app-layout__snow::before {
+  opacity: 0.85;
+}
+
+.app-layout__snow::after {
+  --flake-tile: 147px;
+  opacity: 0.66;
+  animation-duration: 4s;
+  animation-delay: -2s;
+}
+
+.app-layout__body {
+  position: relative;
+}
+
+@keyframes snowfall {
+  to {
+    background-position: var(--flake-tile) var(--flake-tile);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-layout__snow::before,
+  .app-layout__snow::after {
+    animation: none;
+  }
+}
+
+.app-layout:has(.feed-snow) .app-layout__snow {
+  display: none;
+}
+
+.app-layout__main:has(.feed-snow) .post-list__items {
+  padding-top: 40px;
+  gap: 48px;
+}
+
+.feed-snow {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+
+  canvas {
+    width: 100%;
+    height: 100%;
+  }
+
+  div {
+    position: absolute;
+    top: 0;
+    left: 0;
+    pointer-events: auto;
+    touch-action: none;
+    cursor: grab;
+  }
+
+  &__ball { border-radius: 50%; }
+}
+
+.snow-enabled .winter-avatar {
+  overflow: visible;
+
+  > img { border-radius: inherit; }
+
+  &::after {
+    position: absolute;
+    content: "";
+    pointer-events: none;
+    top: -25%;
+    left: 9%;
+    width: 84%;
+    height: 47%;
+    transform: rotate(7deg);
+    background:
+      radial-gradient(ellipse at 86% 38%, white 0 8%, #d7e3ef 10%, transparent 11%),
+      radial-gradient(ellipse 52% 23% at 50% 87%, #fff 60%, #d4dfeb 95%, transparent 100%),
+      radial-gradient(ellipse 28% 22% at 67% 30%, #e63049 85%, transparent 92%),
+      radial-gradient(ellipse 39% 85% at 49% 89%, #ff5261 5%, #db1636 72%, #a70f30 98%, transparent 100%);
+    filter: drop-shadow(0 1px 1px rgb(22 11 28 / 24%));
+  }
+}
+
+.snow-enabled {
+  .profile-card__main, .community__card {
+    padding-top: clamp(32px, 5vw, 52px);
+  }
+
+  .app-layout__discovery-card a {
+    padding-top: 6px;
+    min-height: 48px;
+  }
+
+  .community-subscriber__avatar.winter-avatar { overflow: visible; }
+
+  .community-create__preview {
+    padding-top: 12px;
+
+    .winter-avatar::after {
+      top: -13%;
+      left: 18%;
+      width: 66%;
+      height: 34%;
+    }
+  }
+}
+
+.snow-enabled :is(.chat-list__avatar, .conversation__chat .conversation__avatar).winter-avatar {
+  overflow: hidden;
+
+  &::after { content: none; }
+}

@@ -9,7 +9,9 @@ const DEFAULT_RUNTIME = {
   maxTextLength: MAX_LENGTH.post,
   likesEnabled: true,
   settingsEnabled: false,
+  snowEnabled: false,
 };
+let personalSnow = true;
 let runtime = DEFAULT_RUNTIME;
 let profileUid: string | undefined;
 let pendingRequest: AbortController | undefined;
@@ -23,7 +25,8 @@ function setRuntime(next: typeof DEFAULT_RUNTIME): void {
   if (
     runtime.maxTextLength === next.maxTextLength &&
     runtime.likesEnabled === next.likesEnabled &&
-    runtime.settingsEnabled === next.settingsEnabled
+    runtime.settingsEnabled === next.settingsEnabled &&
+    runtime.snowEnabled === next.snowEnabled
   ) {
     return;
   }
@@ -46,6 +49,22 @@ export const postRuntime = {
   /** @returns Доступен ли тестовый раздел настроек текущему пользователю. */
   get settingsEnabled(): boolean {
     return runtime.settingsEnabled;
+  },
+
+  /** @returns Включён ли снег для текущего пользователя. */
+  get snowEnabled(): boolean {
+    return runtime.snowEnabled && personalSnow;
+  },
+
+  get snowAvailable(): boolean {
+    return runtime.snowEnabled;
+  },
+
+  setPersonalSnow(enabled: boolean): void {
+    if (enabled !== personalSnow) {
+      personalSnow = enabled;
+      listeners.forEach((listener) => listener());
+    }
   },
 
   /** Запоминает отказ сервера для текущей сессии до следующего снимка. */
@@ -73,42 +92,13 @@ export const postRuntime = {
    * При временной ошибке использует последнее успешное значение этой сессии.
    * @returns Запрос завершается после попытки обновления.
    */
-  async refresh(): Promise<void> {
-    const uid = user.profile?.uid;
-    pendingRequest?.abort();
-    pendingRequest = undefined;
-    if (uid !== profileUid) {
-      profileUid = uid;
-      setRuntime(DEFAULT_RUNTIME);
-    }
-    if (!uid) {
-      return;
-    }
-
-    const request = new AbortController();
-    pendingRequest = request;
-    const timeout = window.setTimeout(() => request.abort(), REQUEST_TIMEOUT);
-    const { status, data } = await api.postsRuntime(request.signal);
-    window.clearTimeout(timeout);
-    if (pendingRequest !== request) {
-      return;
-    }
-    pendingRequest = undefined;
-    if (status !== 200 || request.signal.aborted || uid !== user.profile?.uid) {
-      return;
-    }
-    const limit = data?.max_text_length;
-    const validLimit = typeof limit === "number" && Number.isInteger(limit) &&
-      limit >= 1 && limit <= MAX_CONFIGURED_LENGTH;
-    const likesEnabled = data?.likes_enabled;
-    const settingsEnabled = data?.["frontend.setting"];
-    setRuntime({
-      maxTextLength: validLimit ? limit : runtime.maxTextLength,
-      likesEnabled: typeof likesEnabled === "boolean" ? likesEnabled : runtime.likesEnabled,
-      settingsEnabled: typeof settingsEnabled === "boolean"
-        ? settingsEnabled
-        : runtime.settingsEnabled,
+  refresh(): Promise<void> {
+    if (pendingRefresh && profileUid === user.profile?.uid) {return pendingRefresh;}
+    const refresh = loadRuntime().finally(() => {
+      if (pendingRefresh === refresh) {pendingRefresh = undefined;}
     });
+    pendingRefresh = refresh;
+    return refresh;
   },
 
   /**
@@ -121,3 +111,43 @@ export const postRuntime = {
     return () => listeners.delete(listener);
   },
 };
+
+let pendingRefresh: Promise<void> | undefined;
+
+async function loadRuntime(): Promise<void> {
+  const uid = user.profile?.uid;
+  pendingRequest?.abort();
+  pendingRequest = undefined;
+  if (uid !== profileUid) {
+    profileUid = uid;
+    setRuntime(DEFAULT_RUNTIME);
+  }
+  if (!uid) {
+    return;
+  }
+
+  const request = new AbortController();
+  pendingRequest = request;
+  const timeout = window.setTimeout(() => request.abort(), REQUEST_TIMEOUT);
+  const { status, data } = await api.postsRuntime(request.signal);
+  window.clearTimeout(timeout);
+  if (pendingRequest !== request) {
+    return;
+  }
+  pendingRequest = undefined;
+  if (status !== 200 || request.signal.aborted || uid !== user.profile?.uid) {
+    return;
+  }
+  const limit = data?.max_text_length;
+  const validLimit = typeof limit === "number" && Number.isInteger(limit) &&
+    limit >= 1 && limit <= MAX_CONFIGURED_LENGTH;
+  const likesEnabled = data?.likes_enabled;
+  const settingsEnabled = data?.["frontend.settings"];
+  const snowEnabled = data?.["frontend.snow_enabled"];
+  setRuntime({
+    maxTextLength: validLimit ? limit : runtime.maxTextLength,
+    likesEnabled: typeof likesEnabled === "boolean" ? likesEnabled : runtime.likesEnabled,
+    settingsEnabled: settingsEnabled === true,
+    snowEnabled: typeof snowEnabled === "boolean" ? snowEnabled : DEFAULT_RUNTIME.snowEnabled,
+  });
+}

@@ -64,7 +64,8 @@ export function bindCommunityMembers(
   const field = form.querySelector<HTMLInputElement>("input")!;
   const candidateStatus = panel.querySelector<HTMLElement>(".community__candidate-status")!;
   const candidates = panel.querySelector<HTMLUListElement>(".community__candidate-list")!;
-  let adminOffset = 0;
+  let adminCursor = "";
+  const seenAdminCursors = new Set<string>();
   let adminLoaded = false;
   let requestID = 0;
 
@@ -116,12 +117,13 @@ export function bindCommunityMembers(
    */
   async function loadAdmins(reset: boolean = false): Promise<void> {
     if (reset) {
-      adminOffset = 0;
+      adminCursor = "";
+      seenAdminCursors.clear();
       admins.replaceChildren();
     }
     more.hidden = true;
     adminStatus.textContent = "Загружаем администраторов…";
-    const response = await api.communityAdmins(community.uid, adminOffset);
+    const response = await api.communityAdmins(community.uid, adminCursor);
     if (!panel.isConnected) {
       return;
     }
@@ -133,11 +135,12 @@ export function bindCommunityMembers(
       adminStatus.textContent = serverErrorMessage(response, "Не удалось загрузить администраторов.");
       return;
     }
-    const { admins: items, has_more: hasMore } = response.data;
+    const { admins: items, has_more: hasMore, next_cursor: nextCursor } = response.data;
     admins.append(...items.map(renderAdmin));
-    adminOffset += items.length;
-    adminStatus.textContent = adminOffset ? "" : "Назначенных администраторов пока нет.";
-    more.hidden = !hasMore;
+    seenAdminCursors.add(adminCursor);
+    adminCursor = hasMore && nextCursor && !seenAdminCursors.has(nextCursor) ? nextCursor : "";
+    adminStatus.textContent = admins.children.length ? "" : "Назначенных администраторов пока нет.";
+    more.hidden = !adminCursor;
   }
 
   /**
@@ -197,7 +200,7 @@ export function bindCommunityMembers(
     }
     const id = ++requestID;
     candidateStatus.textContent = "Ищем подписчика…";
-    const response = await api.communityMembers(community.uid, nickname, 0);
+    const response = await api.communityMembers(community.uid, nickname);
     if (id !== requestID || !panel.isConnected) {
       return;
     }

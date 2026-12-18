@@ -30,6 +30,7 @@ export interface PostListMessages {
  */
 export interface PostListConfig {
   load: (cursor: string, limit: number) => Promise<ApiResult<FeedResponse>>;
+  onPageLoaded?: (posts: PostData[], cursor: string) => void;
   messages: PostListMessages;
   fill?: boolean;
   watchNew?: boolean;
@@ -341,6 +342,7 @@ export class PostList {
         this.#newestTimestamp ??= Date.parse(post.created_at);
       }
     }
+    this.#config.onPageLoaded?.(data.posts, this.#cursor);
     this.#seenCursors.add(this.#cursor);
     ({ cursor: this.#cursor, hasMore: this.#hasMore } = nextCursor(
       this.#cursor,
