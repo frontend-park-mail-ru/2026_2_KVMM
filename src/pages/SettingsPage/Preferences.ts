@@ -56,7 +56,9 @@ function settingsGroup(group: Group): Exclude<Group, "messages"> {
 function form(group: Group, title: string, note = ""): string {
   const values = social.settings![settingsGroup(group)];
   const rows = sections[group].map(([key, label, choices]) => {
-    if (key === "seasonal_effects" && !postRuntime.snowAvailable) {return "";}
+    if (!postRuntime.snowAvailable && (key === "seasonal_effects" || key === "animations_enabled")) {
+      return "";
+    }
     const value = key === "enabled" && values.paused ? false : values[key];
     const zones = choices === "tz" ? ["UTC", ...Intl.supportedValuesOf("timeZone")] : [];
     const items = choices === "tz" ? zones : choices.split(" ");
