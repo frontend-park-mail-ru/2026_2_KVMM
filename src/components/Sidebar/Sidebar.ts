@@ -10,6 +10,7 @@ import communitiesActiveIcon from "./icons/communities-active.svg";
 import friendsIcon from "./icons/friends.svg";
 import friendsActiveIcon from "./icons/friends-active.svg";
 import settingsIcon from "./icons/settings.svg";
+import settingsActiveIcon from "./icons/settings-active.svg";
 import { friendRequests } from "../../modules/friendRequests";
 import { postRuntime } from "../../modules/postRuntime";
 
@@ -63,7 +64,7 @@ const ITEMS: SidebarItem[] = [
     activeIcon: friendsActiveIcon,
     href: "/friends",
   },
-  { section: "settings", label: "Настройки", icon: settingsIcon, href: "/settings" },
+  { section: "settings", label: "Настройки", icon: settingsIcon, activeIcon: settingsActiveIcon, href: "/settings" },
 ];
 
 const SLOGAN = "Nexly&nbsp;— Люди. Идеи. Ближе.";

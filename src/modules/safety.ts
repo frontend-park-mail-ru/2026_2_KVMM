@@ -21,7 +21,7 @@ function showActions(btn: HTMLButtonElement): void {
   const option = (action:string,label:string) => `<button type="button" class="button button_outline" data-option="${action}">${label}</button>`;
   const cancel = option("close","Отмена");
   dialog.innerHTML=`<form>
-    ${target==="message" ? option("forward","Переслать в Избранное") : ""}
+    ${target==="message" ? option("forward","Переслать в Избранное") + (peer === user.profile?.uid ? (text ? option("edit","Изменить текст") : "") + option("delete","Удалить сообщение") : "") : ""}
     ${target==="note" ? (text ? option("edit","Изменить текст") : "")+option("delete","Удалить сообщение") : ""}
     ${target === "friend" ? option("remove-friend", "Удалить из друзей") : ""}
     ${other ? blocked ? option("unblock","Разблокировать") : option("block","Заблокировать пользователя") : ""}
@@ -60,7 +60,7 @@ function showActions(btn: HTMLButtonElement): void {
     const label: Record<string,string>={block:"Заблокировать",unblock:"Разблокировать",delete:"Удалить",edit:"Сохранить"};
     if(value==="forward"){form.requestSubmit();return;}
     const body = value==="edit" ? `<label>Текст сообщения<textarea name="details" maxlength="256" required>${esc(text ?? "")}</textarea></label>` :
-      value==="delete" ? "Удалить сообщение из Избранного?" :
+      value==="delete" ? (target === "note" ? "Удалить сообщение из Избранного?" : "Удалить сообщение у всех участников чата?") :
       value==="block" ? "Дружба и знакомство завершатся. История переписки сохранится." : "Разрешить общение согласно настройкам приватности?";
     const confirmClass = value === "block" ? "safety__block" : "button_primary";
     form.innerHTML=`${body}<button class="button ${confirmClass}" type="submit">${label[action]}</button>${cancel}`;

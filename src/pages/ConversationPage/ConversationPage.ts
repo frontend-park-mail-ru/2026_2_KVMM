@@ -56,6 +56,7 @@ function messageTemplate(message: ChatMessage, myUid: string, parent?: ChatMessa
   const text = message.message_text === null
     ? (hasContent ? "" : `<p class="conversation__text conversation__text_deleted">${DELETED}</p>`)
     : `<p class="conversation__text">${escapeHtml(message.message_text)}</p>`;
+  const editableText = message.author_uid === myUid && !post && !message.repost_from ? message.message_text ?? "" : "";
   return `
     <li class="conversation__message${mine}" data-uid="${escapeHtml(message.uid)}">
       <div class="conversation__message-main">
@@ -68,7 +69,7 @@ function messageTemplate(message: ChatMessage, myUid: string, parent?: ChatMessa
           ${message.sticker ? `<img class="conversation__sticker" src="${escapeHtml(message.sticker.image_url)}" alt="${escapeHtml(message.sticker.description || "Стикер")}" loading="lazy">` : ""}
           ${post ? `<blockquote class="conversation__quote"><a data-link href="${post.community?"/communities/"+encodeURIComponent(post.community):"/profile/"+encodeURIComponent(post.profile ?? "")}">К автору публикации</a><p class="conversation__text">${escapeHtml(post.text)}</p>${attachmentsTemplate(post.files)}</blockquote>` : ""}
         </div>
-        ${actions(message.author_uid,saved?"note":"message",message.uid,saved && !post && !message.repost_from ? message.message_text??"" : "")}
+        ${actions(message.author_uid, saved ? "note" : "message", message.uid, editableText)}
       </div>
       <div class="conversation__message-meta">
         ${message.message_text !== null || hasContent ? '<button class="conversation__reply" type="button" data-action="reply">Ответить</button>' : ""}
@@ -147,7 +148,6 @@ export class ConversationPage {
   #rail!: HTMLElement;
   #railItems = new Map<string, {markup: string; element: HTMLElement}>();
   #loadingChats = false;
-  #unavailable = false;
   #header!: HTMLElement;
   #scroller!: HTMLElement;
   #list!: HTMLElement;
@@ -188,7 +188,7 @@ export class ConversationPage {
   render(): void {
     const main = new AppLayout(this.#parent, this.#router, "messages").render();
     if (!CHAT_UID.test(this.#chatUid)) {
-      main.innerHTML = '<p>Некорректная ссылка на диалог.</p><a href="/chats" data-link>К списку чатов</a>';
+      this.#router.navigate("/chats", true);
       return;
     }
     main.insertAdjacentHTML("beforeend", TEMPLATE);
@@ -197,6 +197,17 @@ export class ConversationPage {
       root.querySelector(selector) as T;
     this.#root = root;
     this.#rail = find(".conversation__chats");
+    this.#rail.addEventListener("click", (event) => {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+        return;
+      }
+      const link = event.target instanceof Element
+        ? event.target.closest<HTMLAnchorElement>('.conversation__chat[aria-current="page"]')
+        : null;
+      if (link) {
+        event.preventDefault();
+      }
+    });
     this.#header = find(".conversation__header");
     this.#scroller = find(".conversation__messages");
     this.#list = find(".conversation__list");
@@ -381,7 +392,6 @@ export class ConversationPage {
   }
 
   #renderHeader(): void {
-    if (this.#unavailable) {return;}
     const chat = this.#chats.find((item) => item.uid === this.#chatUid);
     if (!chat) {
       return;
@@ -435,20 +445,15 @@ export class ConversationPage {
       return;
     }
     if (response.status !== 200 || !response.data?.messages) {
+      if (response.status === 403 || response.status === 404) {
+        this.#router.navigate("/chats", true);
+        return;
+      }
       this.#isFailed = true;
-      const unavailable = response.status === 403 || response.status === 404;
-      this.#showNotice(unavailable ? "Диалог недоступен" : response.status === 0 ? ERRORS.offline : MESSAGES.error);
-      this.#retry.hidden = unavailable;
+      this.#showNotice(response.status === 0 ? ERRORS.offline : MESSAGES.error);
+      this.#retry.hidden = false;
       if (isFirst) {
         this.#setFormDisabled(true);
-      }
-      if (unavailable) {
-        this.#unavailable = true;
-        this.#form.inert = true;
-        this.#header.classList.add("conversation__header_hidden");
-        this.#messages.clear();
-        this.#list.replaceChildren();
-        this.#unsubscribe?.();
       }
       return;
     }
@@ -539,6 +544,31 @@ export class ConversationPage {
    * @param event Событие сокета.
    */
   #onEvent(event: ChatEvent): void {
+    if (event.type === "message_deleted") {
+      if (event.chat_uid === this.#chatUid) {
+        const changed = this.#messages.delete(event.message.uid);
+        const parentChanged = this.#parents.delete(event.message.uid);
+        if (this.#replyTo?.uid === event.message.uid) { this.#setReply(); }
+        if (changed || parentChanged) { this.#renderMessages(); }
+      }
+      const chat = this.#chats.find((item) => item.uid === event.chat_uid);
+      if (chat?.last_message?.uid === event.message.uid) { void this.#loadChats(); }
+      return;
+    }
+    if (event.type === "message_updated") {
+      const message = this.#messages.get(event.message.uid) ?? this.#parents.get(event.message.uid);
+      if (event.chat_uid === this.#chatUid && message && (!message.updated_at || message.updated_at <= event.message.updated_at)) {
+        message.message_text = event.message.message_text;
+        message.updated_at = event.message.updated_at;
+        this.#renderMessages();
+      }
+      const chat = this.#chats.find((item) => item.uid === event.chat_uid);
+      if (chat?.last_message?.uid === event.message.uid) {
+        chat.last_message.message_text = event.message.message_text;
+        chat.last_message.updated_at = event.message.updated_at;
+      }
+      return;
+    }
     if (event.type !== "message") {
       return;
     }

@@ -209,6 +209,7 @@
   color:var(--color-text);background:var(--color-field);font:inherit;
   padding:10px;border:0;border-radius:var(--radius-field);width:100%;resize:vertical;min-width:0;
 }
+.safety textarea { resize: none; }
 .week_activity {
   color:var(--color-text); background:var(--color-surface);
   margin:auto; width:min(440px, calc(100vw - 28px)); max-height:88dvh;

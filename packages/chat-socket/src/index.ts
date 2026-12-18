@@ -74,6 +74,8 @@ export type ChatEvent =
   | { type: "connected" }
   | { type: "subscribed"; chat_uid?: string; chat_uids?: string[] }
   | { type: "message"; chat_uid: string; message: ChatMessage }
+  | { type: "message_updated"; chat_uid: string; message: { uid: string; message_text: string; updated_at: string } }
+  | { type: "message_deleted"; chat_uid: string; message: { uid: string; deleted_at: string } }
   | { type: "error"; chat_uid?: string; error: ChatSocketError };
 
 /**

@@ -221,6 +221,10 @@ export class ChatsPage {
    * @param event Событие сокета.
    */
   #onEvent(event: ChatEvent): void {
+    if (event.type === "message_deleted") {
+      if (this.#chats.get(event.chat_uid)?.last_message?.uid === event.message.uid) { void this.#load(); }
+      return;
+    }
     if (event.type !== "message") {
       return;
     }

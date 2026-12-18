@@ -14,8 +14,7 @@
   }
 
   h2 {
-    font-size: clamp(20px, 2.4vw, 32px);
-    line-height: 1.2;
+    font: var(--font-body-strong);
   }
 
   &__card {
