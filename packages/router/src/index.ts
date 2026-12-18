@@ -2,7 +2,7 @@
  * Страница приложения: рисует себя в контейнер и при уходе освобождает подписки.
  */
 export interface Page {
-  render(): void;
+  render(restoreScrollY?: number): void;
   destroy?(): void;
 }
 
@@ -92,6 +92,9 @@ export class Router {
   #routes: Record<string, Route>;
   #options: RouterOptions;
   #page: Page | null = null;
+  #entryId = Date.now();
+  #nextEntryId = this.#entryId;
+  #scrollPositions = new Map<number, number>();
 
   /**
    * @param root Элемент, в который рендерятся страницы.
@@ -112,8 +115,16 @@ export class Router {
    * Подписывается на кнопки браузера и клики по ссылкам с data-link, показывает текущую страницу.
    */
   start(): void {
-    window.addEventListener("popstate", () => {
-      this.navigate(currentURL(), true);
+    window.history.scrollRestoration = "manual";
+    window.addEventListener("popstate", (event) => {
+      this.#scrollPositions.set(this.#entryId, window.scrollY);
+      this.#entryId = event.state?.entryId ?? ++this.#nextEntryId;
+      const path = currentURL();
+      const target = this.#resolve(path);
+      const scrollY = target === path ? this.#scrollPositions.get(this.#entryId) : undefined;
+      window.history.replaceState({ entryId: this.#entryId }, "", target);
+      this.#render(target, scrollY);
+      window.scrollTo({ top: scrollY ?? 0, left: 0, behavior: "instant" });
     });
 
     document.addEventListener("click", (event) => {
@@ -141,9 +152,14 @@ export class Router {
     const changed = target !== currentURL();
 
     if (replace || target !== path) {
-      window.history.replaceState(null, "", target);
+      if (changed) {
+        this.#scrollPositions.delete(this.#entryId);
+      }
+      window.history.replaceState({ entryId: this.#entryId }, "", target);
     } else if (changed) {
-      window.history.pushState(null, "", target);
+      this.#scrollPositions.set(this.#entryId, window.scrollY);
+      this.#entryId = ++this.#nextEntryId;
+      window.history.pushState({ entryId: this.#entryId }, "", target);
     }
 
     this.#render(target);
@@ -190,12 +206,13 @@ export class Router {
   /**
    * Закрывает текущую страницу и рисует страницу маршрута с параметрами пути.
    * @param path Итоговый путь.
+   * @param restoreScrollY Позиция прокрутки из истории браузера.
    */
-  #render(path: string): void {
+  #render(path: string, restoreScrollY?: number): void {
     const { route, params } = this.#match(path.split(/[?#]/, 1)[0]) as Match;
     this.#page?.destroy?.();
     this.#root.innerHTML = "";
     this.#page = new route.page(this.#root, this, params);
-    this.#page.render();
+    this.#page.render(restoreScrollY);
   }
 }

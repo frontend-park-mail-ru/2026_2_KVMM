@@ -38,8 +38,9 @@ export class FeedPage {
 
   /**
    * Рисует страницу и загружает первую порцию постов.
+   * @param restoreScrollY Позиция прокрутки при возврате через историю браузера.
    */
-  render(): void {
+  render(restoreScrollY?: number): void {
     const main = new AppLayout(this.#parent, this.#router, "feed").render();
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const { deviceMemory, connection } = navigator as Navigator & {
@@ -63,6 +64,7 @@ export class FeedPage {
         if (owner) {saveOfflineFeed(owner, posts, Boolean(cursor));}
       },
       messages: MESSAGES,
+      restoreScrollY,
       fill: true,
       watchNew: true,
       showNewReposts: true,

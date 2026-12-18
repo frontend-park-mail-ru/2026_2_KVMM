@@ -31,6 +31,7 @@ export interface PostListMessages {
 export interface PostListConfig {
   load: (cursor: string, limit: number) => Promise<ApiResult<FeedResponse>>;
   onPageLoaded?: (posts: PostData[], cursor: string) => void;
+  restoreScrollY?: number;
   messages: PostListMessages;
   fill?: boolean;
   watchNew?: boolean;
@@ -67,6 +68,7 @@ export class PostList {
   #hasError = false;
   #isDestroyed = false;
   #stopRuntimeWatch?: () => void;
+  #restoreScrollY?: number;
 
   /**
    * @param parent Контейнер списка.
@@ -75,6 +77,7 @@ export class PostList {
   constructor(parent: HTMLElement, config: PostListConfig) {
     this.#parent = parent;
     this.#config = config;
+    this.#restoreScrollY = config.restoreScrollY;
   }
 
   /**
@@ -355,6 +358,16 @@ export class PostList {
       return;
     }
     this.#setStatus(this.#hasMore ? "idle" : "end");
+
+    if (this.#restoreScrollY !== undefined) {
+      const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+      if (this.#hasMore && maxScroll < this.#restoreScrollY) {
+        void this.#loadPage();
+        return;
+      }
+      window.scrollTo({ top: this.#restoreScrollY, behavior: "instant" });
+      this.#restoreScrollY = undefined;
+    }
 
     if (this.#isNearBottom()) {
       this.#loadPage();
