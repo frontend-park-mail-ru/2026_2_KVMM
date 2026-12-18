@@ -70,7 +70,7 @@ function mediaTemplate(path: string): string {
     return `<img class="post__media" src="${url}" alt="Изображение к посту" loading="lazy">`;
   }
   if (kind === "video") {
-    return `<video class="post__media" src="${url}" controls preload="metadata"></video>`;
+    return `<video class="post__media" src="${url.split("#", 1)[0]}#t=0.001" controls preload="metadata" playsinline></video>`;
   }
   const name = escapeHtml(fileName(path));
   return `<a class="post__file" href="${url}" title="${name}" target="_blank" rel="noopener noreferrer"><span class="post__file-name">${name}</span></a>`;

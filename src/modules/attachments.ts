@@ -39,7 +39,7 @@ export function attachmentsTemplate(files: Attachment[] = []): string {
     if (IMAGE_EXTENSIONS.has(extension)) {
       preview = `<img class="attachment-preview" src="${url}?preview=1" alt="${name}" loading="lazy">`;
     } else if (VIDEO_EXTENSIONS.has(extension)) {
-      preview = `<video class="attachment-preview" src="${url}?preview=1" controls preload="metadata" playsinline></video>`;
+      preview = `<video class="attachment-preview" src="${url}?preview=1#t=0.001" controls preload="metadata" playsinline></video>`;
     }
     return `<div class="attachment">${preview}<a class="attachment-link" href="${url}" download>${name}</a></div>`;
   }).join("");
