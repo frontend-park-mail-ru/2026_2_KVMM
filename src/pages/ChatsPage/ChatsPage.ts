@@ -125,8 +125,8 @@ export class ChatsPage {
     this.#suggestions = new PeopleSection(main, {
       title: "Возможно, вы их знаете",
       actions: [{ name: "write", label: "Написать", kind: "primary" }],
-      load: async (cursor) => {
-        const { status, data } = await api.suggestions(cursor);
+      load: async () => {
+        const { status, data } = await api.suggestions();
         if (status !== 200 || !data?.profiles) {
           return { status, data: data as null };
         }
@@ -134,8 +134,7 @@ export class ChatsPage {
           status,
           data: {
             people: data.profiles.map(({ profile }) => profile),
-            has_more: data.has_more,
-            next_cursor: data.next_cursor,
+            has_more: false,
           },
         };
       },

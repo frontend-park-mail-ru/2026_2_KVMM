@@ -258,8 +258,8 @@ export interface RelationshipsResponse extends CursorPage {
 /**
  * Страница возможных знакомых: друзья друзей и число общих друзей.
  */
-export interface SuggestionsResponse extends CursorPage {
-  profiles: { profile: ShortProfile; common_count: number }[];
+export interface SuggestionsResponse {
+  profiles: { profile: ShortProfile; common_count?: number }[];
 }
 
 const FRIENDSHIP = "friendship";
@@ -680,11 +680,8 @@ export const api = {
       "GET",
       `/relationships/requests?relationships_type=${FRIENDSHIP}&${postPageQuery(cursor, 10)}`,
     ),
-  suggestions: (cursor: string) =>
-    request<SuggestionsResponse>(
-      "GET",
-      `/relationships/suggestions?${postPageQuery(cursor, 10)}`,
-    ),
+  suggestions: () =>
+    request<SuggestionsResponse>("GET", "/relationships/suggestions"),
   addFriend: (profileUid: string) =>
     request<Relationship>("POST", "/relationships/create", {
       body: { profile_uid_slave: profileUid, relationships_type: FRIENDSHIP },
