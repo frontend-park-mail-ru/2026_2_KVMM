@@ -704,6 +704,8 @@ export const api = {
       cursor ? `/chats/list?cursor=${encodeURIComponent(cursor)}` : "/chats/list",
       { csrf: true },
     ),
+  chatDetail: (chatUid: string) =>
+    request<Chat>("GET", `/chats/detail?chat_uid=${encodeURIComponent(chatUid)}`, { csrf: true }),
   chatMessages: (chatUid: string, cursor: string) => {
     const params = new URLSearchParams({ chat_uid: chatUid });
     if (cursor) {
