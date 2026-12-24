@@ -167,6 +167,7 @@ export class ConversationPage {
   #replyTo?: ChatMessage;
   #parents = new Map<string, ChatMessage>();
   #chats: Chat[] = [];
+  #currentChat?: Chat;
   #messages = new Map<string, ChatMessage>();
   #cursor = "";
   #seenCursors = new Set<string>();
@@ -352,6 +353,15 @@ export class ConversationPage {
     this.#chats = data;
     this.#renderRail();
     this.#renderHeader();
+    if (!data.some((chat) => chat.uid === this.#chatUid)) {
+      const detail = await api.chatDetail(this.#chatUid);
+      if (this.#isDestroyed || request !== this.#chatRequest) {return;}
+      if (detail.status === 401) {this.#goToLogin();return;}
+      if (detail.status === 200 && detail.data?.uid === this.#chatUid) {
+        this.#currentChat = detail.data;
+        this.#renderHeader();
+      }
+    }
   }
 
   /**
@@ -388,7 +398,7 @@ export class ConversationPage {
    * Показывает в шапке собеседника со ссылкой на его страницу. В чате с собой ссылка ведёт в свой профиль.
    */
   async #checkAccess(): Promise<void> {
-    const chat=this.#chats.find(c=>c.uid===this.#chatUid);
+    const chat=this.#chats.find(c=>c.uid===this.#chatUid) ?? this.#currentChat;
     const person=chat?.participants?.[0];
     if(!person || this.#saved){return;}
     const res=await api.profileByUid(person.uid);
@@ -404,7 +414,7 @@ export class ConversationPage {
   }
 
   #renderHeader(): void {
-    const chat = this.#chats.find((item) => item.uid === this.#chatUid);
+    const chat = this.#chats.find((item) => item.uid === this.#chatUid) ?? this.#currentChat;
     if (!chat) {
       return;
     }
