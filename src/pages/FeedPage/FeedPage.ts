@@ -7,7 +7,7 @@ import { PostList } from "../../components/PostList/PostList";
 import { mountSnowbank } from "../../modules/snow";
 import { postRuntime } from "../../modules/postRuntime";
 import { social } from "../../modules/social";
-import { offlineFeedTemplate, saveOfflineFeed } from "../../modules/offlineFeed";
+import { clearOfflineFeed, offlineFeedTemplate, saveOfflineFeed } from "../../modules/offlineFeed";
 
 const MESSAGES = {
   loading: "Загружаем ленту",
@@ -57,12 +57,20 @@ export class FeedPage {
         this.#stopSnow = undefined;
       }
     };
+    let screen = false;
     this.#list = new PostList(main, {
-      load: (cursor, limit) => api.feed(cursor, limit),
-      offlineTemplate: () => user.profile ? offlineFeedTemplate(user.profile.uid) : "",
+      load: async (cursor, limit) => {
+        const response = await api.feed(cursor, limit, screen);
+        if (response.data?.versions) {
+          screen = true;
+          clearOfflineFeed();
+        }
+        return response;
+      },
+      offlineTemplate: () => !screen && user.profile ? offlineFeedTemplate(user.profile.uid) : "",
       onPageLoaded: (posts, cursor) => {
         const owner = user.profile?.uid;
-        if (owner) {saveOfflineFeed(owner, posts, Boolean(cursor));}
+        if (!screen && owner) {saveOfflineFeed(owner, posts, Boolean(cursor));}
       },
       messages: MESSAGES,
       restoreScrollY,

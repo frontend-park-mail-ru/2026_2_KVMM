@@ -20,8 +20,29 @@
         <button id="onlineconf-show-keys" class="onlineconf__button" type="button" aria-controls="onlineconf-keys" aria-pressed="true">Ключи</button>
         <button id="onlineconf-show-stickers" class="onlineconf__button" type="button" aria-controls="onlineconf-stickers" aria-pressed="false">Стикерпаки</button>
         <button id="onlineconf-show-admins" class="onlineconf__button" type="button" aria-controls="onlineconf-admins" aria-pressed="false">Администраторы</button>
+        <button id="onlineconf-show-moderation" class="onlineconf__button" type="button" aria-controls="onlineconf-moderation" aria-pressed="false">Модерация</button>
       </nav>
-
+      <section id="onlineconf-moderation" class="onlineconf__panel moderation" hidden>
+        <div class="onlineconf__panel-header">
+          <h2 class="onlineconf__section-title">Презентация</h2>
+          <button type="button" class="onlineconf__button" data-session disabled>Начать презентацию</button>
+        </div>
+        <form class="moderation__target">
+          <label class="onlineconf__field">UUID аккаунта на экране
+            <input name="profile" placeholder="UUID из ссылки на профиль" autocomplete="off" />
+          </label>
+          <button class="onlineconf__button" type="submit">Сохранить</button>
+        </form>
+        <p>После назначения подождите 15 секунд и обновите ленту этого аккаунта перед показом. Пустое поле отключает фильтр.</p>
+        <nav class="onlineconf__navigation" aria-label="Модерация">
+          <button class="onlineconf__button" data-tab="pending" aria-pressed="true">На проверке</button>
+          <button class="onlineconf__button" data-tab="approved" aria-pressed="false">Одобренные</button>
+          <button class="onlineconf__button" data-tab="blocked" aria-pressed="false">Заблокированные авторы</button>
+        </nav>
+        <p role="status"></p>
+        <div class="moderation__list"></div>
+        <button class="onlineconf__button" data-more hidden>Показать ещё</button>
+      </section>
       <div id="onlineconf-keys" class="onlineconf__workspace">
         <section class="onlineconf__panel" aria-labelledby="onlineconf-keys-title">
           <div class="onlineconf__panel-header">

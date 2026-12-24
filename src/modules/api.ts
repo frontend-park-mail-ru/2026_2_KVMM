@@ -114,6 +114,8 @@ interface SearchCommunitiesResponse extends CursorPage {
  * Страница ленты.
  */
 export interface FeedResponse extends CursorPage {
+  session?: string;
+  versions?: Record<string, string>;
   posts: Post[];
   parents?: Post[] | null;
 }
@@ -479,8 +481,9 @@ export const api = {
   register: (fields: RegisterFields) =>
     request<Session>("POST", "/auth/register", { body: fields }),
   logout: () => request<null>("POST", "/auth/logout"),
-  feed: (cursor: string, limit: number) =>
-    request<FeedResponse>("GET", `/feed?${postPageQuery(cursor, limit)}`),
+  feed: (cursor: string, limit: number, screen = false) =>
+    request<FeedResponse>("GET", `/feed?${postPageQuery(cursor, limit)}${screen ? "&presentation=1" : ""}`,
+      screen ? { cache: "no-store" } : {}),
   searchProfiles: (query: string, cursor: string, signal: AbortSignal, limit?: number) =>
     request<SearchProfilesResponse>("GET", `/profiles/search?${searchQuery(query, cursor, limit)}`, { cache: "no-store", signal }),
   searchCommunities: (query: string, cursor: string, signal: AbortSignal, limit?: number) =>

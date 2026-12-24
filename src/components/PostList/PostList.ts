@@ -4,6 +4,7 @@ import type {
   Post as PostData,
 } from "../../modules/api";
 import { nextCursor } from "@nexly/utils";
+import { watchPresentation, type ScreenUpdate } from "../../modules/presentation";
 import { postRuntime } from "../../modules/postRuntime";
 import { Post } from "../Post/Post";
 import spinnerIcon from "./spinner.svg";
@@ -61,6 +62,10 @@ export class PostList {
   #isFreshComplete = true;
   #isChecking = false;
   #timer = 0;
+  #stopScreen?: () => void;
+  #screenVersions = new Map<string, string>();
+  #topTicket = 0;
+  #screenUpdate?: ScreenUpdate;
   #cursor = "";
   #seenCursors = new Set<string>();
   #newestTimestamp: number | null = null;
@@ -120,6 +125,7 @@ export class PostList {
    */
   destroy(): void {
     this.#isDestroyed = true;
+    this.#stopScreen?.();
     window.removeEventListener("online", this.#retry);
     this.#stopRuntimeWatch?.();
     window.removeEventListener("scroll", this.#onScroll);
@@ -201,6 +207,7 @@ export class PostList {
    * Тихо запрашивает первую страницу и ищет посты новее самого нового в списке. Не запускается, пока грузится первая страница, — иначе новыми показались бы все посты; подгрузке старых страниц не мешает. Если они есть, показывает кнопку с их числом. Если новыми оказалась вся страница, а дальше есть ещё, между ними и списком может быть разрыв, — тогда число с плюсом, а кнопка перезагрузит список.
    */
   async #checkFresh(): Promise<void> {
+    if (this.#stopScreen) {return;}
     const isFirstLoad = this.#isLoading && this.#posts.size === 0;
     if (this.#isChecking || isFirstLoad || this.#hasError) {
       return;
@@ -212,6 +219,7 @@ export class PostList {
       return;
     }
     data.parents?.forEach((parent) => this.#parents.set(parent.uid, parent));
+    if (data.versions) {window.location.reload(); return;}
     const firstKnown = data.posts.findIndex((post) => this.#posts.has(post.uid));
     const newest = this.#newestTimestamp;
     /* Порядок первой страницы точнее времени, если в ней есть знакомый пост. */
@@ -235,12 +243,17 @@ export class PostList {
    * Показывает новые посты сверху и прокручивает к ним. При возможном разрыве загружает список заново.
    */
   #showFresh(): void {
+    if (this.#stopScreen && this.#isLoading) {return;}
     this.#newButton.classList.add("post-list__new_hidden");
     if (this.#isFreshComplete) {
       [...this.#fresh].reverse().forEach((post) => this.prepend(post));
     } else {
       this.#posts.forEach((post) => post.remove());
       this.#posts.clear();
+      this.#parents.clear();
+      this.#screenVersions.clear();
+      this.#topTicket = 0;
+      this.#screenUpdate = undefined;
       this.#cursor = "";
       this.#seenCursors.clear();
       this.#newestTimestamp = null;
@@ -322,6 +335,20 @@ export class PostList {
   /**
    * Загружает следующую страницу постов. Дубли по UUID пропускаются. Отсутствующий или повторный курсор завершает подгрузку.
    */
+  #syncScreen = (update: ScreenUpdate): void => {
+    this.#screenUpdate = update;
+    for (const [uid, version] of this.#screenVersions) {
+      if (update.approved[uid] !== version) {
+        this.remove(uid);
+        this.#screenVersions.delete(uid);
+      }
+    }
+    const count = Object.values(update.approved).filter(v => parseInt(v, 10) > this.#topTicket).length;
+    this.#isFreshComplete = false;
+    this.#newButton.textContent = `${NEW_POSTS_LABEL} (${count})`;
+    this.#newButton.classList.toggle("post-list__new_hidden", !count);
+  };
+
   async #loadPage(): Promise<void> {
     if (this.#isLoading || !this.#hasMore || this.#hasError) {
       return;
@@ -361,12 +388,22 @@ export class PostList {
     }
 
     data.parents?.forEach((parent) => this.#parents.set(parent.uid, parent));
+    if (data.versions) {
+      this.#config.showNewReposts = false;
+      this.#stopScreen ??= watchPresentation(true, this.#syncScreen,
+        () => this.#syncScreen({ session: "", approved: {} }));
+      for (const [uid, version] of Object.entries(data.versions)) {
+        this.#screenVersions.set(uid, version);
+        this.#topTicket = Math.max(this.#topTicket, parseInt(version, 10));
+      }
+    }
     for (const post of data.posts) {
       if (!this.#posts.has(post.uid)) {
         this.#createPost(post).render("beforeend");
         this.#newestTimestamp ??= Date.parse(post.created_at);
       }
     }
+    if (this.#screenUpdate) {this.#syncScreen(this.#screenUpdate);}
     if (!fromOfflineCache) {
       this.#config.onPageLoaded?.(data.posts, this.#cursor);
     }
