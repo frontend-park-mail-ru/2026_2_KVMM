@@ -10,6 +10,7 @@ const API_URL = "/api";
  * Профиль пользователя в ответах бэкенда.
  */
 export interface Profile {
+  message_restriction?: "friends" | "nobody";
   interaction_disabled?: boolean;
   blocked_by_me?: boolean;
   uid: string;
@@ -178,6 +179,7 @@ export interface CommunityTopicsResponse {
  * Краткий профиль человека в списках друзей: имя и текущая аватарка.
  */
 export interface ShortProfile {
+  message_restriction?: Profile["message_restriction"];
   uid: string;
   nickname: string;
   profile_name?: string;

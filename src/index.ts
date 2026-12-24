@@ -8,6 +8,7 @@ import { network } from "./modules/network";
 import { clearOfflineFeed, offlineFeedTemplate } from "./modules/offlineFeed";
 import { renderOfflineBanner } from "./components/OfflineBanner/OfflineBanner";
 import { watchAvatars } from "./modules/avatar";
+import { watchMedia } from "./modules/mediaViewer";
 import { social } from "./modules/social";
 import "./styles/social.scss";
 import { initTheme } from "./modules/theme";
@@ -111,6 +112,7 @@ postRuntime.watch();
 social.watch();
 renderOfflineBanner(document.body);
 watchAvatars();
+watchMedia();
 document.addEventListener("play", ({ target }) => {
   if (!(target instanceof HTMLVideoElement) || target.paused) {
     return;

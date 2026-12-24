@@ -1,6 +1,7 @@
 import { actions } from "../../modules/safety";
 import { filePicker, bindFilePicker, clearFiles } from "../../modules/filePicker";
 import { attachmentsTemplate, uploadAttachments } from "../../modules/attachments";
+import { mediaPreview } from "../../modules/mediaViewer";
 import { api } from "../../modules/api";
 import type { Post as PostData, PostComment, RepostResponse } from "../../modules/api";
 import { escapeHtml, formatDate } from "@nexly/utils";
@@ -63,17 +64,14 @@ function mediaKind(path: string): "image" | "video" | "file" {
  * @returns Разметка вложения.
  */
 function mediaTemplate(path: string): string {
-  const url = escapeHtml(api.mediaUrl(path));
+  const url = api.mediaUrl(path);
   const kind = mediaKind(path);
 
-  if (kind === "image") {
-    return `<img class="post__media" src="${url}" alt="Изображение к посту" loading="lazy">`;
-  }
-  if (kind === "video") {
-    return `<video class="post__media" src="${url}" controls preload="metadata"></video>`;
+  if (kind !== "file") {
+    return mediaPreview(kind, url, "Изображение к посту", "post__media");
   }
   const name = escapeHtml(fileName(path));
-  return `<a class="post__file" href="${url}" title="${name}" target="_blank" rel="noopener noreferrer"><span class="post__file-name">${name}</span></a>`;
+  return `<a class="post__file" href="${escapeHtml(url)}" title="${name}" target="_blank" rel="noopener noreferrer"><span class="post__file-name">${name}</span></a>`;
 }
 
 /**

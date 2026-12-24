@@ -22,7 +22,7 @@
     }
   }
 
-  &:has(> .post__header .more-social) .attachment-preview + .attachment-link:not(.post__comments *) {
+  &:has(> .post__header .more-social) .attachment:has(.attachment-preview) > .attachment-link:not(.post__comments *) {
     display: none;
   }
 
@@ -139,10 +139,15 @@
     }
   }
 
-  &__media {
+  .media-photo img,
+  video:is(.post__media, .attachment-preview):not(:fullscreen) {
     display: block;
     width: 100%;
     height: auto;
+    aspect-ratio: 4 / 3;
+    max-height: 480px;
+    object-fit: contain;
+    background: var(--color-field);
     border-radius: var(--radius-card);
   }
 

@@ -104,6 +104,13 @@ input[type="file"] {
   }
 }
 
+button[data-restricted]:disabled {
+  background: var(--color-field);
+  color: var(--color-text-secondary);
+  border-color: var(--color-field);
+  opacity: 1;
+}
+
 .attachment-link {
   display: block;
   overflow-wrap: anywhere;
@@ -121,4 +128,46 @@ input[type="file"] {
   max-height: 480px;
   border-radius: var(--radius-field);
   object-fit: contain;
+}
+
+.media-photo {
+  display: block;
+  width: 100%;
+  cursor: zoom-in;
+}
+
+.media-viewer button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 65%);
+  color: white;
+  font-size: 26px;
+}
+
+html:has(.media-viewer[open]) {
+  overflow: hidden;
+}
+
+.media-viewer {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: black;
+
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
 }

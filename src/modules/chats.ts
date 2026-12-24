@@ -7,6 +7,18 @@ import { displayName } from "./profileName";
 import { user } from "./user";
 
 const MAX_PAGES = 10;
+
+/**
+ * Отключает кнопку до открытия чата, если получатель ограничил сообщения.
+ * @param restriction Ограничение для текущего пользователя.
+ * @returns Атрибуты кнопки.
+ */
+export function writeAttributes(restriction: ShortProfile["message_restriction"]): string {
+  if (!restriction) { return ""; }
+  const reason = restriction === "friends" ? "Только для друзей" : "Пользователь отключил сообщения";
+  return `disabled data-restricted title="${reason}" aria-label="Написать. ${reason}"`;
+}
+
 let cachedChats: { owner: string; expires: number; chats: Chat[] } | undefined;
 let listRequest = 0;
 user.onChange(() => { cachedChats = undefined; });

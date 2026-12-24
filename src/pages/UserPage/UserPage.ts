@@ -5,7 +5,7 @@ import type { Router, RouteParams } from "@nexly/router";
 import { user } from "../../modules/user";
 import { people } from "../../modules/people";
 import { findRelation } from "../../modules/relations";
-import { openChat } from "../../modules/chats";
+import { openChat, writeAttributes } from "../../modules/chats";
 import { friendRequests } from "../../modules/friendRequests";
 import type { RelationStatus } from "../../modules/relations";
 import { displayName } from "../../modules/profileName";
@@ -49,8 +49,6 @@ const ACTIONS: Record<RelationStatus, string> = {
   friend: button("remove", "Удалить из друзей", " button_alert"),
 };
 
-const WRITE_BUTTON = `<button class="button button_pill" type="button" data-action="write"><i class="profile-symbol" style="--symbol:url(${messageIcon})" aria-hidden="true"></i>Написать сообщение</button>`;
-
 const NEXT_RELATION: Record<string, RelationStatus> = {
   add: "sent",
   cancel: "none",
@@ -73,6 +71,7 @@ export class UserPage {
   #interests: ProfileInterest[] = [];
   #details: Partial<Pick<Profile, "bio" | "birthday" | "city" | "education" | "workplace" | "nickname" | "email" | "phone_number">> = {};
   #limited=false;
+  #restriction?: Profile["message_restriction"];
   #relation: RelationStatus | null = null;
   #error = "";
   #isPostsLoaded = false;
@@ -158,8 +157,9 @@ export class UserPage {
    * Перерисовывает карточку человека: имя, аватар, «О себе», дату рождения, кнопки по связи, «Написать» и ошибку. У несуществующего профиля кнопок нет.
    */
   #renderCard(): void {
-    const buttons =
-      WRITE_BUTTON + (this.#relation ? ACTIONS[this.#relation] : "");
+    const write = this.#isProfileLoaded ? writeAttributes(this.#restriction) : "disabled";
+    const buttons = `<button class="button button_pill" type="button" data-action="write" ${write}><i class="profile-symbol" style="--symbol:url(${messageIcon})" aria-hidden="true"></i>Написать сообщение</button>`
+      + (this.#relation ? ACTIONS[this.#relation] : "");
     const error = this.#error ? `<p class="profile-card__error" role="alert">${escapeHtml(this.#error)}</p>` : "";
     this.#card = replaceProfileCard(this.#card, {
       name: this.#name,
@@ -232,6 +232,7 @@ export class UserPage {
     }
     const profile = status === 200 ? data : null;
     this.#limited=Boolean(profile?.interaction_disabled);
+    this.#restriction = profile?.message_restriction;
     this.#details = {
       bio: profile?.bio,
       birthday: profile?.birthday,
@@ -377,6 +378,10 @@ export class UserPage {
     this.#error = isDone ? "" : serverErrorMessage(response);
     if (isDone) {
       this.#relation = NEXT_RELATION[action];
+      if (action === "accept" || action === "remove") {
+        this.#isProfileLoaded = false;
+        void this.#loadProfile();
+      }
     }
     this.#renderCard();
   }

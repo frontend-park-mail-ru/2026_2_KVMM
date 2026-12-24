@@ -2,6 +2,7 @@ import { actions as personMenu } from "../../modules/safety";
 import type { ApiResult, ShortProfile } from "../../modules/api";
 import { escapeHtml } from "@nexly/utils";
 import { displayName } from "../../modules/profileName";
+import { writeAttributes } from "../../modules/chats";
 import { avatarTemplate } from "../../modules/avatar";
 import { people } from "../../modules/people";
 
@@ -65,7 +66,7 @@ function itemTemplate(person: ShortProfile, config: PeopleSectionConfig): string
   const buttons = config.actions
     .map(
       ({ name: action, label, kind }) =>
-        `<button class="people__button people__button_${kind}" type="button" data-action="${action}">${escapeHtml(label)}</button>`,
+        `<button class="people__button people__button_${kind}" type="button" data-action="${action}" ${action === "write" ? writeAttributes(person.message_restriction) : ""}>${escapeHtml(label)}</button>`,
     )
     .join("");
   return `
@@ -213,14 +214,15 @@ export class PeopleSection {
    * @param hasMore Есть ли люди за пределами полученного списка.
    */
   sync(people: ShortProfile[], pageSize: number, hasMore: boolean): void {
-    if (this.#more.disabled || this.#list.querySelector("button:disabled")) {
+    if (this.#more.disabled || this.#list.querySelector("button:disabled:not([data-restricted])")) {
       return;
     }
     const visible = people.slice(0, pageSize);
     const previous = [...this.#people.keys()];
     if (
       previous.length !== visible.length ||
-      visible.some(({ uid }, index) => uid !== previous[index])
+      visible.some(({ uid, message_restriction }, index) =>
+        uid !== previous[index] || message_restriction !== this.#people.get(uid)?.message_restriction)
     ) {
       this.#people.clear();
       this.#list.replaceChildren();
@@ -270,7 +272,7 @@ export class PeopleSection {
    */
   setBusy(uid: string, isBusy: boolean): void {
     this.#list
-      .querySelectorAll<HTMLButtonElement>(`[data-uid="${CSS.escape(uid)}"] button`)
+      .querySelectorAll<HTMLButtonElement>(`[data-uid="${CSS.escape(uid)}"] button:not([data-restricted])`)
       .forEach((button) => (button.disabled = isBusy));
   }
 

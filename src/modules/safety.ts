@@ -81,7 +81,7 @@ function showActions(btn: HTMLButtonElement): void {
     const note=["edit","delete"].includes(action);
     let problem="";
     if(action==="unblock"){
-      problem=await social.act("unblock",{id:peer});
+      problem = peer ? await social.act({ action: "unblock", id: peer }) : "Пользователь не найден";
     }else if(action==="forward"){
       const saved=await openChat(user.profile!.uid);
       const res=saved.data?.uid && await request("POST","/chats/send",{body:{chat_uid:saved.data.uid,message_text:"Пересланное сообщение",repost_from:id}});

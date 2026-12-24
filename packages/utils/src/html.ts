@@ -58,6 +58,7 @@ function pad(value: number): string {
  */
 export function formatDate(value: string, now: Date = new Date()): string {
   const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) { return ""; }
   const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
   const days = Math.round(
     (startOfDay(now).getTime() - startOfDay(date).getTime()) / DAY_MS,

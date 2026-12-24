@@ -32,7 +32,7 @@
   &__link {
     display: grid;
     grid-template-areas: "person preview date";
-    grid-template-columns: 328px minmax(0, 1fr) 98px;
+    grid-template-columns: 328px minmax(0, 1fr) max-content;
     align-items: center;
     column-gap: 24px;
     min-height: 42px;
@@ -106,6 +106,7 @@
     color: var(--color-text-secondary);
     font: var(--font-caption);
     text-align: right;
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
 
@@ -128,7 +129,7 @@
 
 @media (max-width: 1199px) {
   .chat-list__link {
-    grid-template-columns: 240px minmax(0, 1fr) 98px;
+    grid-template-columns: 240px minmax(0, 1fr) max-content;
     column-gap: 16px;
   }
 }

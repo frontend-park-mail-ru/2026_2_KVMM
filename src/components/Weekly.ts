@@ -1,290 +1,204 @@
 import { escapeHtml as esc } from "@nexly/utils";
-
 import { social } from "../modules/social";
-import type { Game, Match } from "../modules/social";
 import { user } from "../modules/user";
-import { avatarTemplate } from "../modules/avatar";
-import { postRuntime } from "../modules/postRuntime";
+import type { Match, WeeklyAction } from "../modules/weekly";
+import { activityLabel, button, daily, play } from "./weekly/activity";
+import { card, feedCard, flame, history, metrics, progress, waiting } from "./weekly/card";
+import { readDraft, saveDraft } from "./weekly/draft";
 
-const button = (action: string, label: string, style = "outline") =>
-  `<button type="button" class="button button_${style}" data-week="${action}">${esc(label)}</button>`;
-const link = (url: string, label: string) =>
-  `<a class="button button_primary" href="${esc(url)}" data-link>${esc(label)}</a>`;
+type Mode = "friends" | "feed" | "chat" | "list";
 
-function flame(m: Match): string {
-  const lit = m.days.includes(m.day);
-  const title = lit ? "Сегодня вы оба написали" : "Огонёк зажжётся, когда оба напишут сегодня";
-  return `<span class="week__flame${lit ? " week__flame_lit" : ""}" title="${title}" role="img" aria-label="${title}">🔥</span> ${m.streak}`;
+function update(element: HTMLElement, markup: string): void {
+  if (element.dataset.view === markup) { return; }
+  element.dataset.view = markup;
+  element.innerHTML = markup;
 }
 
-function activityLabel(m: Match): string {
-  const stage = m.daily?.stage ?? m.game?.stage;
-  switch (stage) {
-    case "results": return m.daily ? "Ответы" : "Итоги";
-    case "waiting":
-    case "wait_self":
-    case "wait_results": return "Ждём ответ";
-    case "skipped": return "Пропущено";
-    case "guess": return "Угадать";
-    case "start": return "Начать финал";
-    case "self": return m.daily ? "Вопрос дня" : "Ответить";
-    default: return "Прогресс";
+function attachToChat(root: HTMLElement, box: HTMLElement, mode: Mode, room: string, match?: Match): boolean {
+  if (!match?.chat || (room && room !== match.chat) || !["active", "final"].includes(match.status)) {
+    box.remove();
+    return false;
   }
+  const row = mode === "chat" ? root.querySelector(".conversation__header")
+    : root.querySelector(`[data-uid="${CSS.escape(match.chat)}"] .chat-list__person`);
+  if (!row) { box.remove(); return false; }
+  if (box.parentElement !== row) { row.append(box); }
+  const day = match.status === "final" ? "Финал" : `${match.day}/${match.duration}`;
+  const label = activityLabel(match);
+  update(box, mode === "list" ? `Знакомство недели · ${flame(match)} · ${day}`
+    : `<button type="button" class="week__trigger" data-week="open" aria-haspopup="dialog"
+      aria-label="${label} · Знакомство недели · ${day} · Серия ${match.streak}">${flame(match)}<span>${label}</span></button>`);
+  return true;
 }
 
-function progress(m: Match): string {
-  return `<div class="week__progress" aria-label="Дней общения: ${m.days.length} из ${m.duration}">
-    ${Array.from({length: m.duration}, (_, i) => `<i class="${m.days.includes(i + 1) ? "lit" : ""}"></i>`).join("")}</div>`;
-}
-
-function identity(m: Match): string {
-  const me = user.profile!;
-  return `<div class="week__pair"><div>${avatarTemplate("week", me.nickname, me.avatar_urls?.[0] ?? "")}
-    ${avatarTemplate("week", m.peer.nickname, m.peer.avatar_url ?? "")}</div>
-    <a data-link href="/profile/${esc(m.peer.uid)}">@${esc(m.peer.nickname)}</a></div>`;
-}
-
-function result(g: Game, index: number): string {
-  const q = g.questions[index];
-  if (!q?.reveal) {return "";}
-  const label = (n: number) => n ? esc(q.choices[n - 1]) : "Пропуск";
-  const pair = (a: number, b: number, name: string) => `<div class="week__answer">
-    <strong>${name}${a && a === b ? ' <span class="week__spark">🔥 Угадано</span>' : a && b ? " · Новый факт" : ""}</strong>
-    <p>Ответ — ${label(a)}</p><p>Прогноз — ${label(b)}</p></div>`;
-  const [a,b,x,y] = q.reveal;
-  return `<p>Результаты · ${index+1} из ${g.questions.length}</p><strong>${esc(q.prompt)}</strong>
-    ${pair(a,y,"Вы")}${pair(b,x,"Собеседник")}
-    <div class="week__actions">${index ? button("back","Назад") : ""}
-    ${index+1 < g.questions.length ? button("next","Дальше","primary") : button("close","К итогам","primary")}</div>`;
-}
-
-function play(g: Game, answers: number[], page: number): string {
-  const title = "Угадай меня";
-  if (g.stage === "start") {return button("start",title,"primary");}
-  if (g.stage === "wait_results" || g.stage === "wait_self") {
-    return `<p>${title} · Ваши ответы приняты. Ждём собеседника.</p>`;
+function renderActivity(dialog: HTMLDialogElement, match: Match, answers: number[], page: number): void {
+  const title = match.daily ? "Вопрос дня" : match.game ? "Угадай меня" : "Прогресс";
+  const content = match.daily ? daily(match) : match.game ? play(match.game, answers, page)
+    : `<p>Сегодня свободный день. Общайтесь в чате, а после недели вас ждёт игра «Угадай меня».</p>${metrics(match)}`;
+  const day = match.status === "final" ? "Финал" : `День ${match.day} из ${match.duration}`;
+  const stats = dialog.querySelector<HTMLElement>(".week__stats")!;
+  update(stats, `<small>${day} · ${match.xp} XP</small>${progress(match)}`);
+  dialog.querySelector("header strong")!.textContent = title;
+  const body = dialog.querySelector<HTMLElement>(".week__content")!;
+  if (body.dataset.view !== content) {
+    update(body, content);
+    dialog.scrollTop = 0;
   }
-  if (g.stage === "results") {
-    return page < 0 ? button("reveal", "Открыть ответы") : result(g,page);
-  }
-  const i = answers.length;
-  const q = g.questions[i];
-  return `<strong>${title}</strong>
-    <p>${g.stage === "guess" ? "Предскажите ответ собеседника" : "Ответьте за себя"} · ${Math.min(i+1,g.questions.length)} из ${g.questions.length}</p>
-    ${q ? `<strong>${esc(q.prompt)}</strong>${q.choices.map((v,n) => button("pick:"+ (n+1),v)).join("")}
-    <div class="week__actions">${i ? button("undo","Назад") : ""}${button("pick:0","Пропустить")}</div>`
-    : `<p>После подтверждения изменить ответы нельзя.</p><div class="week__actions">${button("undo","Назад")}${button("submit","Подтвердить","primary")}</div>`}`;
-}
-
-function summary(m: Match): string {
-  const g = m.game;
-  const finished = g?.stage === "results";
-  return `<strong>Ваши ${m.duration} дн. вместе</strong>
-    <div class="week__metrics"><span>🔥 Рекорд ${m.best}</span><span>Дней общения ${m.days.length}</span>
-    <span>Вопросов вместе ${m.tasks}</span><span>${m.xp} XP</span></div>
-    ${finished ? `<p>${g.total ? `Угадано ${g.hits} из ${g.total} · ${Math.round(100*g.hits/g.total)}%` : "Все вопросы пропущены"}</p>` : "<p>Финальное испытание не пройдено</p>"}`;
-}
-
-function feedCard(m?: Match): string {
-  let detail = "Ищем собеседника";
-  if (m?.status === "pending") {
-    detail = m.accepted ? "Ждём согласия" : "Новое предложение";
-  } else if (m) {
-    detail = m.status === "final" ? "Финал" : "День " + m.day + " из " + m.duration;
-    detail += " · " + m.xp + " XP";
-  } else {
-    const prefs = social.settings?.matching;
-    if (prefs?.frequency === "manual" && !prefs.requested_at) {
-      detail = "Запросить подбор";
-    } else if (Date.parse(String(prefs?.next_at)) > Date.now() + 30000) {
-      detail = "Следующий подбор";
-    }
-  }
-  return `<a href="/friends" data-link><strong>Знакомство недели</strong><span>${detail}</span></a>`;
-}
-
-function card(m: Match, game: string): string {
-  if (m.status === "pending") {
-    return `${identity(m)}<p>${m.peer.common.length ? "Общие интересы · "+esc(m.peer.common.join(", ")) : "Подбор по предпочтениям общения"}</p>
-    <small>Предложение до ${social.date(m.expires)}</small>
-    <div class="week__actions">${m.accepted ? "Ждём взаимного согласия" : button("accept","Познакомиться","primary")}${button("decline","Не в этот раз")}</div>`;
-  }
-  const active = m.status === "active";
-  const final = m.status === "final";
-  const stats = `${identity(m)}${progress(m)}<p>${flame(m)} · День ${m.day} из ${m.duration} · ${m.xp} XP</p>`;
-  return `${stats}
-    ${m.chat ? link("/chats/"+m.chat,final && m.game ? "К финалу в чате" : "Открыть диалог") : ""}
-    ${final ? `<p>Финал до ${social.date(m.final_until)}</p>` : ""}
-    ${game ? `<div class="week__box">${game}</div>` : ""}
-    ${!active ? summary(m) : ""}
-    ${final ? `<p>${m.friends ? "Вы уже друзья" : "Семь дней — только начало?"}</p>
-    <div class="week__actions">${m.voted ? "Выбор сохранён" : `${m.friends ? "" : button("friend","Добавить в друзья","primary")}${button("finish","Завершить знакомство")}`}</div>` : ""}
-    ${active ? button("cancel","Завершить досрочно","danger") : ""}`;
-}
-
-function daily(m:Match):string {
-  const d=m.daily;
-  if(!d){return "";}
-  const q=d.question;
-  const header=`<p>${esc(q.prompt)}</p>`;
-  if(d.stage==="skipped"){return "<small>Сегодня вопрос пропущен</small>";}
-  if(d.stage==="waiting"){return header+"<small>Твой ответ сохранён. Ответ собеседника откроется, когда он тоже ответит.</small>";}
-  if(d.stage==="results"){return header+`<p>Вы · ${esc(d.mine ?? "")}</p><p>@${esc(m.peer.nickname)} · ${esc(d.peer ?? "")}</p>
-    <small>+${d.xp} общего XP за совместное участие</small>${button("discuss","Обсудить") }`;}
-  const field=q.format==="text"?'<textarea maxlength="500" rows="2" placeholder="Твой ответ" aria-label="Твой ответ"></textarea>':
-    `<div class="week__actions">${q.choices.map((v,i)=>`<label><input name="daily" type="${q.format==="multi"?"checkbox":"radio"}" value="${i+1}"> ${esc(v)}</label>`).join("")}</div>`;
-  return header+field+`<div class="week__actions">${button("answer","Ответить","primary")}${button("skip","Пропустить")}</div>`;
-}
-
-function waiting(): string {
-  const prefs = social.settings?.matching;
-  if (!prefs?.enabled || prefs.paused) {
-    return `<p>${prefs?.paused ? "Подбор на паузе" : "Находите новых друзей по интересам. Семь дней для общения вдвоём."}</p>${link("/settings?section=matching",prefs?.paused ? "Настроить" : "Подключить")}`;
-  }
-  const manual = prefs.frequency === "manual" && !prefs.requested_at;
-  const later = Date.parse(String(prefs.next_at)) > Date.now()+30000;
-  return `<p>${manual ? "Подбор по запросу" : later ? "Следующий подбор" : "Ищем подходящего собеседника"}</p>
-    ${later ? `<small>Не раньше ${social.date(String(prefs.next_at))}</small>` : ""}
-    ${button("request","Запросить подбор","primary")}`;
 }
 
 /**
- * Связывает карточку знакомства с текущим экраном.
- * @param root Колонка или страница чатов.
+ * Подключает знакомство к странице и сохраняет черновики при обновлении прогресса.
+ * @param root Контейнер страницы.
  * @param mode Место размещения.
- * @param room UUID текущего чата.
- * @returns Функция отключения подписок.
+ * @param room UUID открытого чата.
+ * @returns Отписка при смене страницы.
  */
-export function mountWeekly(root: HTMLElement, mode: "friends"|"feed"|"chat"|"list", room = ""): () => void {
+export function mountWeekly(root: HTMLElement, mode: Mode, room = ""): () => void {
   const box = document.createElement("section");
-  box.className = "week week_"+mode;
+  box.className = "week week_" + mode;
+  const messaging = mode === "list" || mode === "chat";
+  if (!messaging) { root.prepend(box); }
+  const dialog = document.createElement("dialog");
+  dialog.className = "week week_activity";
+  dialog.setAttribute("aria-label", "Знакомство недели");
+  dialog.innerHTML = `<header><strong></strong><button type="button" data-week="dismiss" aria-label="Закрыть">×</button></header>
+    <div class="week__box"><div class="week__stats"></div><div class="week__content"></div>
+      <small role="status"></small><a data-link href="/friends">К знакомству</a>
+    </div>`;
   let past: Match | undefined;
   let page = -1;
   let key = "";
   let answers: number[] = [];
   let note = "";
-  const compact = mode === "feed";
-  const messaging = mode === "list" || mode === "chat";
-  if (!messaging) {root.prepend(box);}
-  const activity=document.createElement("dialog");
-  activity.className="week week_activity";
-  activity.setAttribute("aria-label", "Знакомство недели");
+  let disposed = false;
   const render = (): void => {
-    const m = past ?? social.match;
-    if (compact) {
-      const prefs = social.settings?.matching;
+    const match = past ?? social.match;
+    const prefs = social.settings?.matching;
+    if (mode === "feed") {
       box.hidden = !social.enabled || !social.ready || !prefs?.enabled || Boolean(prefs.paused);
-      if (!box.hidden) {
-        const markup = feedCard(m);
-        if (box.dataset.view !== markup) {box.dataset.view = markup;box.innerHTML = markup;}
-      }
+      if (!box.hidden) { update(box, feedCard(match, prefs)); }
       return;
     }
     if (messaging) {
-      const row = mode === "chat" ? root.querySelector(".conversation__header") :
-        root.querySelector(`[data-uid="${m?.chat}"] .chat-list__person`);
-      if (!m?.chat || !row || (room && room !== m.chat) || !["active", "final"].includes(m.status)) {
-        box.remove();
-        activity.close();
-        activity.remove();
+      if (!attachToChat(root, box, mode, room, match)) {
+        dialog.close();
+        dialog.remove();
         return;
       }
-      if (box.parentElement !== row) {row.append(box);}
-      const label = m.status === "final" ? "Финал" : m.day + "/" + m.duration;
-      const caption = activityLabel(m);
-      const markup = mode === "list" ? `Знакомство недели · ${flame(m)} · ${label}` :
-        `<button type="button" class="week__trigger" data-week="open" aria-haspopup="dialog"
-          aria-label="${caption} · Знакомство недели · ${label} · Серия ${m.streak}">${flame(m)}<span>${caption}</span></button>`;
-      if (box.dataset.view !== markup) {box.dataset.view = markup;box.innerHTML = markup;}
-      if (mode === "list") {return;}
-      if (!activity.isConnected) {document.body.append(activity);}
+      if (mode === "list") { return; }
+      if (!dialog.isConnected) { document.body.append(dialog); }
     }
-    box.hidden = !user.isAuthorized || !social.ready || (!social.enabled && !m && !social.history.length);
-    if (box.hidden) {return;}
-    const g = m?.game;
-    const next = `weekly:${user.profile?.uid}:${m?.id}:${g?.round}:${g?.stage}`;
-    if (next !== key) {
-      key = next;page = -1;answers = [];
-      try {
-        const saved = JSON.parse(sessionStorage.getItem(key) ?? "[]");
-        if (Array.isArray(saved) && saved.length <= (g?.questions?.length ?? 0)) {answers = saved;}
-      } catch {answers = [];}
+    box.hidden = !user.isAuthorized || !social.ready || (!social.enabled && !match && !social.history.length);
+    if (box.hidden) { return; }
+    const game = match?.game;
+    const next = `weekly:${user.profile?.uid}:${match?.id}:${game?.round}:${game?.stage}`;
+    if (key !== next) {
+      key = next;
+      page = -1;
+      answers = readDraft(key, game);
     }
-    const showGame = g && (g.stage === "results" || social.enabled);
-    if(messaging && m){
-      const title = m.daily ? "Вопрос дня" : m.status === "final" ? "Угадай меня" : "Знакомство недели";
-      const content = m.daily ? daily(m) : showGame ? play(g, answers, page) : "<p>Сегодня можно просто пообщаться.</p>";
-      const markup = `<header><strong>${title}</strong><button type="button" data-week="dismiss" aria-label="Закрыть">×</button></header>
-        <div class="week__box">
-          <small>День ${m.day} из ${m.duration} · ${m.xp} XP</small>${progress(m)}
-          ${content}<small role="status">${esc(note)}</small>
-          <a data-link href="/friends">К знакомству</a>
-        </div>`;
-      if (activity.dataset.view !== markup) {
-        activity.dataset.view = markup;
-        activity.innerHTML = markup;
-        activity.scrollTop = 0;
-      }
+    if (mode === "chat" && match) {
+      renderActivity(dialog, match, answers, page);
+      dialog.querySelector('[role="status"]')!.textContent = note;
       return;
     }
-    box.innerHTML = `<div class="week__heading"><h2>Знакомство недели</h2>${!postRuntime.settingsEnabled ? "" : '<a href="/settings?section=matching" data-link>Настройки</a>'}</div>
-      ${past ? button("current","К текущему знакомству") : ""}
-      ${m ? card(m,past && showGame ? play(g,answers,page) : "") : social.enabled ? waiting() : ""}
-      <small role="status">${esc(note)}</small>
-      ${social.history.length ? `<details><summary>История знакомств</summary>${social.history.map((h) =>
-        button("past:"+h.id,`@${h.nickname} · ${social.date(h.created_at)}`)).join("")}</details>` : ""}`;
+    const details = box.querySelector("details")?.open;
+    const gameView = past && game?.stage === "results" ? play(game, answers, page) : "";
+    update(box, `<div class="week__heading"><h2>Знакомство недели</h2>
+      ${social.enabled ? '<a href="/settings?section=matching" data-link>Настройки</a>' : ""}</div>
+      ${past ? button("current", "К текущему знакомству") : ""}
+      ${match ? card(match, user.profile!, gameView) : social.enabled ? waiting(prefs) : ""}
+      <small role="status">${esc(note)}</small>${history(social.history)}`);
+    const list = box.querySelector("details");
+    if (list && details) { list.open = true; }
   };
-  activity.onclick = box.onclick = async (e:MouseEvent) => {
-    const btn = (e.target as Element).closest("button");
-    const [action,arg] = btn?.dataset.week?.split(":") ?? [];
-    if (!action) {return;}
-    const m = past ?? social.match;
-    const g = m?.game;
-    note = "";
-    if (action === "open") {
-      activity.showModal();
-      activity.scrollTop = 0;
-      return;
-    }
-    if (action === "dismiss") {activity.close();return;}
-    if(action==="discuss"){
-      activity.close();
-      root.querySelector<HTMLTextAreaElement>(".conversation__input")?.focus();
-      return;
-    }
-    if(action==="answer" || action==="skip"){
-      const text=activity.querySelector("textarea")?.value.trim();
-      const choices=Array.from(activity.querySelectorAll<HTMLInputElement>("input:checked"),i=>Number(i.value));
-      activity.inert=true;
-      const error=action==="answer" && !text && !choices.length?"Введите или выберите ответ":await social.act(action,{id:m?.id,round:m?.day,text,answers:choices});
-      activity.inert=false;
-      if(error){activity.querySelector("small[role=status]")!.textContent=error;return;}
-    } else if (action === "pick" || action === "undo") {
-      if (action === "undo") {answers.pop();} else {answers.push(Number(arg));}
-      try {sessionStorage.setItem(key,JSON.stringify(answers));} catch { /* Хранилище закрыто. */ }
-    } else if (action === "past") {past = await social.past(arg);}
-    else if (action === "current") {past = undefined;}
-    else if (action === "reveal") {page = 0;}
-    else if (action === "back") {page--;}
-    else if (action === "next") {page++;}
-    else if (action === "close") {page = -1;}
-    else {
-      if (["cancel","finish"].includes(action) && !window.confirm("Завершить знакомство? История сообщений сохранится.")) {return;}
-      const old = key;
-      activity.inert=box.inert = true;
-      note = await social.act(action, {id:m?.id,round:g?.round,guess:g?.stage==="guess",answers});
-      activity.inert=box.inert = false;
-      if (!note) {
-        if (action === "submit") {try {sessionStorage.removeItem(old);} catch { /* Хранилище закрыто. */ }}
-        if (action === "request") {note = "Запрос принят";}
-        if (past) {past = await social.past(past.id);}
+
+  const send = async (action: string, match: Match): Promise<void> => {
+    const id = match.id;
+    let params: WeeklyAction;
+    switch (action) {
+      case "answer": {
+        const text = dialog.querySelector("textarea")?.value.trim();
+        const choices = Array.from(dialog.querySelectorAll<HTMLInputElement>("input:checked"), input => Number(input.value));
+        if (!text && !choices.length) {
+          note = "Введите или выберите ответ";
+          return;
+        }
+        params = { action, id, round: match.day, text, answers: choices };
+        break;
       }
+      case "skip": params = { action, id, round: match.day }; break;
+      case "submit":
+        if (!match.game) { return; }
+        params = { action, id, round: match.game.round, guess: match.game.stage === "guess", answers };
+        break;
+      case "accept":
+      case "decline":
+      case "cancel":
+      case "friend":
+      case "finish":
+      case "start": params = { action, id }; break;
+      default: return;
     }
-    render();
+    const draftKey = key;
+    dialog.inert = box.inert = true;
+    try {
+      note = await social.act(params);
+      if (!note && action === "submit") { saveDraft(draftKey, []); }
+    } finally {
+      dialog.inert = box.inert = false;
+    }
+  };
+
+  dialog.onclick = box.onclick = async (event: MouseEvent) => {
+    const target = (event.target as Element).closest<HTMLButtonElement>("[data-week]");
+    const [action, arg] = target?.dataset.week?.split(":") ?? [];
+    if (!action || box.inert) { return; }
+    const match = past ?? social.match;
+    note = "";
+    switch (action) {
+      case "open":
+        dialog.showModal();
+        dialog.scrollTop = 0;
+        return;
+      case "dismiss": dialog.close(); return;
+      case "discuss":
+        dialog.close();
+        root.querySelector<HTMLTextAreaElement>(".conversation__input")?.focus();
+        return;
+      case "pick":
+      case "undo":
+        if (action === "undo") { answers.pop(); }
+        else { answers.push(Number(arg)); }
+        saveDraft(key, answers);
+        break;
+      case "past":
+        box.inert = true;
+        past = await social.past(arg);
+        box.inert = false;
+        if (!past) { note = "Не удалось открыть знакомство"; }
+        break;
+      case "current": past = undefined; break;
+      case "reveal": page = 0; break;
+      case "back": page--; break;
+      case "next": page++; break;
+      case "close": page = -1; break;
+      default:
+        if (!match || past) { return; }
+        if (["cancel", "finish"].includes(action) && !window.confirm("Завершить знакомство? История сообщений сохранится.")) { return; }
+        await send(action, match);
+    }
+    if (!disposed) { render(); }
   };
   const observer = new MutationObserver(render);
-  if (messaging) {observer.observe(root,{childList:true,subtree:true});}
+  if (messaging) { observer.observe(root, { childList: true, subtree: true }); }
   const off = social.subscribe(render);
-
-  return () => {off();observer.disconnect();activity.close();activity.remove();};
+  return () => {
+    disposed = true;
+    off();
+    observer.disconnect();
+    dialog.close();
+    dialog.remove();
+    box.remove();
+  };
 }

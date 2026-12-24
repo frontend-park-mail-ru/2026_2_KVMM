@@ -1,6 +1,7 @@
 import { api } from "./api";
 import type { Attachment } from "./api";
 import { escapeHtml } from "@nexly/utils";
+import { mediaPreview } from "./mediaViewer";
 
 /**
  * Загружает не более пяти файлов размером до 10 МиБ каждый.
@@ -37,9 +38,9 @@ export function attachmentsTemplate(files: Attachment[] = []): string {
     const extension = file.name.includes(".") ? file.name.split(".").pop()!.toLowerCase() : "";
     let preview = "";
     if (IMAGE_EXTENSIONS.has(extension)) {
-      preview = `<img class="attachment-preview" src="${url}?preview=1" alt="${name}" loading="lazy">`;
+      preview = mediaPreview("image", url + "?preview=1", file.name, "attachment-preview");
     } else if (VIDEO_EXTENSIONS.has(extension)) {
-      preview = `<video class="attachment-preview" src="${url}?preview=1" controls preload="metadata" playsinline></video>`;
+      preview = mediaPreview("video", url + "?preview=1", file.name, "attachment-preview");
     }
     return `<div class="attachment">${preview}<a class="attachment-link" href="${url}" download>${name}</a></div>`;
   }).join("");

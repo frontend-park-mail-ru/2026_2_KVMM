@@ -244,7 +244,7 @@ export class FriendsPage {
         this.#incoming,
         person,
         () => api.acceptFriend(person.uid),
-        () => this.#friends.prepend(person),
+        () => this.#friends.prepend(person.message_restriction === "friends" ? { ...person, message_restriction: undefined } : person),
       );
     } else if (action === "decline") {
       this.#run(this.#incoming, person, () => api.removeFriend(person.uid));

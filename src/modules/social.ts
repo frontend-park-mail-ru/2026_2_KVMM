@@ -1,3 +1,5 @@
+import { weeklyApi } from "./weekly";
+import type { Weekly, Match, WeeklyAction } from "./weekly";
 import { request } from "./api";
 import { postRuntime } from "./postRuntime";
 import { chatSocket } from "./chatSocket";
@@ -13,44 +15,6 @@ export interface Settings {
   catalog?: string[];
   blocks: {uid: string; avatar_url?: string; nickname: string}[];
 }
-export interface Game {
-  stage: "start" | "self" | "guess" | "wait_self" | "wait_results" | "results";
-  round: number;
-  questions: {prompt: string; choices: string[]; reveal?: number[]}[];
-  hits: number;
-  total: number;
-}
-export interface Summary {
-  id: string;
-  status: string;
-  created_at: string;
-  nickname: string;
-}
-export interface Match {
-  id: string;
-  status: string;
-  chat: string;
-  accepted: boolean;
-  voted: boolean;
-  friends: boolean;
-  blocked: boolean;
-  expires: string;
-  final_until: string;
-  day: number;
-  duration: number;
-  streak: number;
-  best: number;
-  xp: number;
-  tasks: number;
-  days: number[];
-  peer: {uid: string; nickname: string; avatar_url: string; common: string[]};
-  daily?: {stage: string; question: {prompt:string;format:string;choices:string[]}; mine?:string;peer?:string;xp?:number};
-  game?: Game;
-}
-interface Weekly {
-  match?: Match;
-  history: Summary[];
-}
 const listeners = new Set<() => void>();
 let settings: Settings | undefined;
 let weekly: Weekly | undefined;
@@ -60,11 +24,12 @@ const scheme = matchMedia("(prefers-color-scheme: dark)");
 const emit = (): void => listeners.forEach((f) => f());
 
 function setWeekly(data: Weekly): void {
-  if (data.match?.chat && data.match.chat !== weekly?.match?.chat) {
+  const previous = weekly?.match?.chat;
+  weekly = data;
+  if (data.match?.chat && data.match.chat !== previous) {
     chatSocket.refresh([data.match.chat]);
     document.dispatchEvent(new Event("weekly-room"));
   }
-  weekly = data;
   emit();
 }
 
@@ -187,7 +152,7 @@ export const social = {
   async refresh(): Promise<void> {
     if (!user.isAuthorized) {return;}
     const token = ++version;
-    const {status, data} = await request<Weekly>("GET", "/profile/weekly", {cache: "no-store"});
+    const {status, data} = await weeklyApi.read();
     if (token !== version || status !== 200 || !data) {return;}
     if (JSON.stringify(weekly) !== JSON.stringify(data)) {
       setWeekly(data);
@@ -204,11 +169,9 @@ export const social = {
     }
     return "";
   },
-  async act(action: string, extra: object = {}): Promise<string> {
+  async act(action: WeeklyAction): Promise<string> {
     const id = user.profile?.uid;
-    const {status, data} = await request<Weekly>("POST", "/profile/weekly", {
-      body: {id: weekly?.match?.id, action, ...extra},
-    });
+    const {status, data} = await weeklyApi.act(action);
     if (id !== user.profile?.uid) {return "";}
     if (status !== 200 || !data) {
       void social.refresh();
@@ -216,16 +179,11 @@ export const social = {
     }
     version++;
     setWeekly(data);
-    if (["request", "unblock", "block", "decline"].includes(action)) {void load();}
+    if (action.action === "unblock" || action.action === "decline") {void load();}
     return "";
   },
   async past(id: string): Promise<Match | undefined> {
-    const {status, data} = await request<Weekly>("GET", "/profile/weekly?id=" + encodeURIComponent(id), {cache: "no-store"});
+    const {status, data} = await weeklyApi.read(id);
     return status === 200 ? data?.match : undefined;
-  },
-  date(value: string): string {
-    return new Date(value).toLocaleString("ru", {
-      timeZone: String(settings?.general.timezone || "UTC"), dateStyle: "short", timeStyle: "short",
-    });
   },
 };
