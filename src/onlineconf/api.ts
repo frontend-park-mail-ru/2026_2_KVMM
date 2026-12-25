@@ -70,7 +70,7 @@ export function redirectOnAccessDenied(cause: unknown): boolean {
  * @returns Распарсенный JSON-ответ.
  * @throws {OnlineConfHttpError} Если сервер вернул код ошибки.
  */
-async function request(url: string, options: RequestInit = {}): Promise<unknown> {
+export async function request(url: string, options: RequestInit = {}): Promise<unknown> {
   const headers = new Headers(options.headers);
   headers.set("Accept", "application/json");
   if (options.body) {
@@ -113,7 +113,7 @@ async function request(url: string, options: RequestInit = {}): Promise<unknown>
  * @param payload Необязательное JSON-тело запроса.
  * @returns Завершается после успешного ответа сервера.
  */
-async function write(url: string, method: "POST" | "PATCH" | "DELETE", payload?: object): Promise<void> {
+export async function write(url: string, method: "POST" | "PATCH" | "DELETE", payload?: object): Promise<void> {
   const session = await request("/api/auth/me", {
     headers: ONLINECONF_DEV_MOCK ? { "X-OnlineConf-Dev-Mock": "1" } : undefined,
   });

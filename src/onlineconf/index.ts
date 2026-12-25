@@ -1,9 +1,17 @@
+import { bindModeration } from "./moderation";
 import { bindStickerAdmin } from "./stickers";
 import { listEntries, redirectOnAccessDenied } from "./api";
 import type { Entry } from "./api";
 import { bindAdminManager } from "./admins";
 import { bindEntryEditor } from "./editor";
 import "./index.scss";
+
+const theme = window.matchMedia("(prefers-color-scheme: dark)");
+const syncTheme = (): void => {
+  document.documentElement.dataset.theme = theme.matches ? "dark" : "light";
+};
+theme.addEventListener("change", syncTheme);
+syncTheme();
 
 const KIND_LABEL: Record<Entry["kind"], string> = {
   config: "Конфиг",
@@ -93,6 +101,9 @@ if (filters && table && status && retry && create && editor) {
   void refreshEntries();
 }
 
+const moderation = document.getElementById("onlineconf-moderation")!;
+const showModeration = document.getElementById("onlineconf-show-moderation")!;
+const toggleModeration = bindModeration(moderation);
 const keyWorkspace = document.getElementById("onlineconf-keys");
 const adminWorkspace = document.getElementById("onlineconf-admins");
 const stickerWorkspace = document.getElementById("onlineconf-stickers");
@@ -103,7 +114,9 @@ const showStickers = document.getElementById("onlineconf-show-stickers");
 if (keyWorkspace && adminWorkspace && stickerWorkspace && showKeys && showAdmins && showStickers) {
   const refreshAdmins = bindAdminManager(adminWorkspace);
   const refreshStickers = bindStickerAdmin(stickerWorkspace);
-  const selectSection = (section: "keys" | "admins" | "stickers"): void => {
+  const selectSection = (section: "keys" | "admins" | "stickers" | "moderation"): void => {
+    toggleModeration(section === "moderation");
+    showModeration.setAttribute("aria-pressed", String(section === "moderation"));
     keyWorkspace.hidden = section !== "keys";
     adminWorkspace.hidden = section !== "admins";
     stickerWorkspace.hidden = section !== "stickers";
@@ -111,6 +124,7 @@ if (keyWorkspace && adminWorkspace && stickerWorkspace && showKeys && showAdmins
     showAdmins.setAttribute("aria-pressed", String(section === "admins"));
     showStickers.setAttribute("aria-pressed", String(section === "stickers"));
   };
+  showModeration.addEventListener("click", () => selectSection("moderation"));
   showKeys.addEventListener("click", () => selectSection("keys"));
   showAdmins.addEventListener("click", () => { selectSection("admins"); refreshAdmins(); });
   showStickers.addEventListener("click", () => { selectSection("stickers"); refreshStickers(); });

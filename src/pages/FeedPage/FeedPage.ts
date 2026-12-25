@@ -7,7 +7,7 @@ import { PostList } from "../../components/PostList/PostList";
 import { mountSnowbank } from "../../modules/snow";
 import { postRuntime } from "../../modules/postRuntime";
 import { social } from "../../modules/social";
-import { offlineFeedTemplate, saveOfflineFeed } from "../../modules/offlineFeed";
+import { clearOfflineFeed, offlineFeedTemplate, saveOfflineFeed } from "../../modules/offlineFeed";
 
 const MESSAGES = {
   loading: "Загружаем ленту",
@@ -57,12 +57,34 @@ export class FeedPage {
         this.#stopSnow = undefined;
       }
     };
+    let screen = postRuntime.screen;
+    try {
+      screen ||= sessionStorage.getItem("presentation") === user.profile?.uid;
+    } catch { /* Хранилище может быть отключено. */ }
+    if (screen) {clearOfflineFeed();}
+    const stopScreenWatch = postRuntime.onChange(() => {
+      if (postRuntime.screen && !screen) {
+        clearOfflineFeed();
+        window.location.reload();
+      }
+    });
     this.#list = new PostList(main, {
-      load: (cursor, limit) => api.feed(cursor, limit),
-      offlineTemplate: () => user.profile ? offlineFeedTemplate(user.profile.uid) : "",
+      load: async (cursor, limit) => {
+        const response = await api.feed(cursor, limit, screen);
+        if (response.data?.session !== undefined) {
+          if (!screen && cursor) {window.location.reload();}
+          screen = true;
+          try {
+            if (user.profile) {sessionStorage.setItem("presentation", user.profile.uid);}
+          } catch { /* Фильтр остаётся на сервере. */ }
+          clearOfflineFeed();
+        }
+        return response;
+      },
+      offlineTemplate: () => !screen && user.profile ? offlineFeedTemplate(user.profile.uid) : "",
       onPageLoaded: (posts, cursor) => {
         const owner = user.profile?.uid;
-        if (owner) {saveOfflineFeed(owner, posts, Boolean(cursor));}
+        if (!screen && owner) {saveOfflineFeed(owner, posts, Boolean(cursor));}
       },
       messages: MESSAGES,
       restoreScrollY,
@@ -80,6 +102,7 @@ export class FeedPage {
     reducedMotion.addEventListener("change", syncSnowbank);
     connection?.addEventListener("change", syncSnowbank);
     this.#stopSnowWatch = () => {
+      stopScreenWatch();
       stopSettingsWatch();
       reducedMotion.removeEventListener("change", syncSnowbank);
       connection?.removeEventListener("change", syncSnowbank);

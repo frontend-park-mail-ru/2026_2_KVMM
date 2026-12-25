@@ -10,6 +10,7 @@ const API_URL = "/api";
  * Профиль пользователя в ответах бэкенда.
  */
 export interface Profile {
+  message_restriction?: "friends" | "nobody";
   interaction_disabled?: boolean;
   blocked_by_me?: boolean;
   uid: string;
@@ -113,6 +114,8 @@ interface SearchCommunitiesResponse extends CursorPage {
  * Страница ленты.
  */
 export interface FeedResponse extends CursorPage {
+  session?: string;
+  versions?: Record<string, string>;
   posts: Post[];
   parents?: Post[] | null;
 }
@@ -178,6 +181,7 @@ export interface CommunityTopicsResponse {
  * Краткий профиль человека в списках друзей: имя и текущая аватарка.
  */
 export interface ShortProfile {
+  message_restriction?: Profile["message_restriction"];
   uid: string;
   nickname: string;
   profile_name?: string;
@@ -477,8 +481,9 @@ export const api = {
   register: (fields: RegisterFields) =>
     request<Session>("POST", "/auth/register", { body: fields }),
   logout: () => request<null>("POST", "/auth/logout"),
-  feed: (cursor: string, limit: number) =>
-    request<FeedResponse>("GET", `/feed?${postPageQuery(cursor, limit)}`),
+  feed: (cursor: string, limit: number, screen = false) =>
+    request<FeedResponse>("GET", `/feed?${postPageQuery(cursor, limit)}${screen ? "&presentation=1" : ""}`,
+      screen ? { cache: "no-store" } : {}),
   searchProfiles: (query: string, cursor: string, signal: AbortSignal, limit?: number) =>
     request<SearchProfilesResponse>("GET", `/profiles/search?${searchQuery(query, cursor, limit)}`, { cache: "no-store", signal }),
   searchCommunities: (query: string, cursor: string, signal: AbortSignal, limit?: number) =>
@@ -702,6 +707,8 @@ export const api = {
       cursor ? `/chats/list?cursor=${encodeURIComponent(cursor)}` : "/chats/list",
       { csrf: true },
     ),
+  chatDetail: (chatUid: string) =>
+    request<Chat>("GET", `/chats/detail?chat_uid=${encodeURIComponent(chatUid)}`, { csrf: true }),
   chatMessages: (chatUid: string, cursor: string) => {
     const params = new URLSearchParams({ chat_uid: chatUid });
     if (cursor) {

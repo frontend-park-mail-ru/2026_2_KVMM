@@ -49,7 +49,7 @@ function previewText(chat: Chat): string {
  */
 function rowTemplate(chat: Chat, myUid: string): string {
   const { name, avatarPath } = partnerView(chatPartner(chat, myUid));
-  const date = chat.last_message?.created_at ?? chat.created_at;
+  const date = chat.last_message?.created_at ?? (isSaved(chat) ? "" : chat.created_at);
   return `
     <li class="chat-list__item" data-uid="${escapeHtml(chat.uid)}">
       <a class="chat-list__link" href="/chats/${encodeURIComponent(chat.uid)}" data-link draggable="false">
@@ -58,7 +58,7 @@ function rowTemplate(chat: Chat, myUid: string): string {
           <span class="chat-list__name" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
         </span>
         <span class="chat-list__preview">${escapeHtml(previewText(chat))}</span>
-        <time class="chat-list__date" datetime="${escapeHtml(date)}">${formatDate(date)}</time>
+        ${date ? `<time class="chat-list__date" datetime="${escapeHtml(date)}">${formatDate(date)}</time>` : ""}
       </a>
     </li>
   `;

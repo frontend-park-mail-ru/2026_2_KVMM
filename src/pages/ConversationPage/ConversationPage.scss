@@ -216,6 +216,8 @@
 
   &__date {
     margin-left: auto;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
     color: var(--color-text-secondary);
     font: var(--font-caption);
   }
