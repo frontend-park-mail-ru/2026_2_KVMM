@@ -66,6 +66,7 @@ export class PostList {
   #screenVersions = new Map<string, string>();
   #topTicket = 0;
   #screenUpdate?: ScreenUpdate;
+  #screenSession?: string;
   #cursor = "";
   #seenCursors = new Set<string>();
   #newestTimestamp: number | null = null;
@@ -207,7 +208,7 @@ export class PostList {
    * Тихо запрашивает первую страницу и ищет посты новее самого нового в списке. Не запускается, пока грузится первая страница, — иначе новыми показались бы все посты; подгрузке старых страниц не мешает. Если они есть, показывает кнопку с их числом. Если новыми оказалась вся страница, а дальше есть ещё, между ними и списком может быть разрыв, — тогда число с плюсом, а кнопка перезагрузит список.
    */
   async #checkFresh(): Promise<void> {
-    if (this.#stopScreen) {return;}
+    if (this.#screenSession) {return;}
     const isFirstLoad = this.#isLoading && this.#posts.size === 0;
     if (this.#isChecking || isFirstLoad || this.#hasError) {
       return;
@@ -219,7 +220,7 @@ export class PostList {
       return;
     }
     data.parents?.forEach((parent) => this.#parents.set(parent.uid, parent));
-    if (data.versions) {window.location.reload(); return;}
+    if (data.session !== this.#screenSession) {window.location.reload(); return;}
     const firstKnown = data.posts.findIndex((post) => this.#posts.has(post.uid));
     const newest = this.#newestTimestamp;
     /* Порядок первой страницы точнее времени, если в ней есть знакомый пост. */
@@ -333,9 +334,15 @@ export class PostList {
   };
 
   /**
-   * Загружает следующую страницу постов. Дубли по UUID пропускаются. Отсутствующий или повторный курсор завершает подгрузку.
+   * @param update Актуальные разрешения показа для открытой ленты.
    */
   #syncScreen = (update: ScreenUpdate): void => {
+    if (this.#screenSession !== update.session) {
+      this.#list.hidden = true;
+      window.location.reload();
+      return;
+    }
+    if (!update.session) {return;}
     this.#screenUpdate = update;
     for (const [uid, version] of this.#screenVersions) {
       if (update.approved[uid] !== version) {
@@ -349,6 +356,7 @@ export class PostList {
     this.#newButton.classList.toggle("post-list__new_hidden", !count);
   };
 
+  /** Загружает следующую страницу и пропускает дубли по UUID. */
   async #loadPage(): Promise<void> {
     if (this.#isLoading || !this.#hasMore || this.#hasError) {
       return;
@@ -388,11 +396,20 @@ export class PostList {
     }
 
     data.parents?.forEach((parent) => this.#parents.set(parent.uid, parent));
-    if (data.versions) {
-      this.#config.showNewReposts = false;
+    if (this.#stopScreen && data.session !== this.#screenSession) {
+      this.#list.hidden = true;
+      window.location.reload();
+      return;
+    }
+    if (data.session !== undefined) {
+      this.#screenSession = data.session;
+      this.#config.showNewReposts = !data.session;
       this.#stopScreen ??= watchPresentation(true, this.#syncScreen,
-        () => this.#syncScreen({ session: "", approved: {} }));
-      for (const [uid, version] of Object.entries(data.versions)) {
+        () => {
+          this.#topTicket = 0;
+          this.#syncScreen({ session: this.#screenSession ?? "", approved: {} });
+        });
+      for (const [uid, version] of Object.entries(data.versions ?? {})) {
         this.#screenVersions.set(uid, version);
         this.#topTicket = Math.max(this.#topTicket, parseInt(version, 10));
       }

@@ -10,6 +10,7 @@ const DEFAULT_RUNTIME = {
   likesEnabled: true,
   settingsEnabled: false,
   snowEnabled: false,
+  screen: false,
 };
 let personalSnow = true;
 let runtime = DEFAULT_RUNTIME;
@@ -26,6 +27,7 @@ function setRuntime(next: typeof DEFAULT_RUNTIME): void {
     runtime.maxTextLength === next.maxTextLength &&
     runtime.likesEnabled === next.likesEnabled &&
     runtime.settingsEnabled === next.settingsEnabled &&
+    runtime.screen === next.screen &&
     runtime.snowEnabled === next.snowEnabled
   ) {
     return;
@@ -54,6 +56,10 @@ export const postRuntime = {
   /** @returns Включён ли снег для текущего пользователя. */
   get snowEnabled(): boolean {
     return runtime.snowEnabled && personalSnow;
+  },
+
+  get screen(): boolean {
+    return runtime.screen;
   },
 
   get snowAvailable(): boolean {
@@ -144,10 +150,18 @@ async function loadRuntime(): Promise<void> {
   const likesEnabled = data?.likes_enabled;
   const settingsEnabled = data?.["frontend.settings"];
   const snowEnabled = data?.["frontend.snow_enabled"];
+  const screen = data?.["frontend.demo_feed"];
+  if (typeof screen === "boolean") {
+    try {
+      if (screen) {sessionStorage.setItem("presentation", uid);}
+      else {sessionStorage.removeItem("presentation");}
+    } catch { /* Хранилище может быть отключено. */ }
+  }
   setRuntime({
     maxTextLength: validLimit ? limit : runtime.maxTextLength,
     likesEnabled: typeof likesEnabled === "boolean" ? likesEnabled : runtime.likesEnabled,
     settingsEnabled: settingsEnabled === true,
+    screen: screen === true,
     snowEnabled: typeof snowEnabled === "boolean" ? snowEnabled : DEFAULT_RUNTIME.snowEnabled,
   });
 }

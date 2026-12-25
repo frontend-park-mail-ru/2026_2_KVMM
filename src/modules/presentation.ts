@@ -6,7 +6,13 @@ export interface ScreenUpdate {
   revision?: string;
 }
 
-/** Reconnect with a complete snapshot after a missed heartbeat. */
+/**
+ * Повторное подключение восстанавливает полный снимок очереди.
+ * @param screen Подписаться на показ вместо очереди администратора.
+ * @param update Обработчик актуального снимка.
+ * @param disconnected Обработчик потери связи.
+ * @returns Функция отключения подписки.
+ */
 export function watchPresentation(screen: boolean, update: (data: ScreenUpdate) => void,
   disconnected: () => void): () => void {
   let socket: WebSocket;

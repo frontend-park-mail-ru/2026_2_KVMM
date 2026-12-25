@@ -2,7 +2,15 @@ import type { Post } from "../modules/api";
 import { presentationURL, watchPresentation } from "../modules/presentation";
 import { createEntry, listEntries, redirectOnAccessDenied, request, updateEntry, write } from "./api";
 
+interface Author {
+  uid: string;
+  name: string;
+  avatar?: string;
+  bio?: string;
+}
+
 interface Page {
+  users?: Author[];
   session: string;
   posts: Post[];
   parents?: Post[];
@@ -57,6 +65,10 @@ function content(post: Post, block: () => void): HTMLElement {
   return box;
 }
 
+/**
+ * @param root Панель модерации.
+ * @returns Переключатель видимости и подключения к очереди.
+ */
 export function bindModeration(root: HTMLElement): (visible: boolean) => void {
   const form = root.querySelector("form")!;
   const input = form.querySelector("input")!;
@@ -82,7 +94,7 @@ export function bindModeration(root: HTMLElement): (visible: boolean) => void {
   async function act(action: string, fields = {}): Promise<void> {
     if (busy) {return;}
     if (action === "end" && !confirm("Завершить показ и очистить очередь, решения и блокировки презентации?")) {return;}
-    if (action === "block" && !confirm("Скрыть все посты и репосты автора только на презентации?")) {return;}
+    if ((action === "block" || action === "block_user") && !confirm("Скрыть все посты и репосты автора только на презентации?")) {return;}
     busy = true;
     try {
       await write(presentationURL, "POST", { action, session, ...fields });
@@ -93,17 +105,20 @@ export function bindModeration(root: HTMLElement): (visible: boolean) => void {
     } finally {busy = false;}
   }
 
-  function card(post: Post, page: Page): HTMLElement {
+  function card(post: Post, page: Page, old: HTMLElement | null): HTMLElement {
     const item = document.createElement("article");
     const version = page.versions[post.uid];
     item.dataset.version = version;
+    const chain: Post[] = [];
     let current: Post | undefined = post;
     while (current) {
-      const uid = current.uid;
-      item.append(content(current, () => void act("block", { uid })));
+      chain.push(current);
       const source: string | undefined = current.repost_from;
       current = source ? page.parents?.find(p => p.uid === source) : undefined;
     }
+    item.dataset.identity = JSON.stringify(chain.map(part => part.author));
+    if (old?.dataset.identity === item.dataset.identity) {return old;}
+    chain.forEach(part => item.append(content(part, () => void act("block", { uid: part.uid }))));
     const actions = document.createElement("footer");
     const decide = (action: string): void => void act(action, { uid: post.uid, version });
     if (tab === "pending") {
@@ -115,6 +130,30 @@ export function bindModeration(root: HTMLElement): (visible: boolean) => void {
     return item;
   }
 
+  function userCard(author: Author): HTMLElement {
+    const row = document.createElement("article");
+    const header = document.createElement("header");
+    const name = document.createElement("strong");
+    name.textContent = author.name;
+    if (author.avatar) {
+      const avatar = new Image(72, 72);
+      avatar.src = author.avatar;
+      avatar.alt = author.name;
+      header.append(avatar);
+    }
+    header.append(name);
+    if (session) {
+      header.append(button("Заблокировать автора", () => void act("block_user", { uid: author.uid })));
+    }
+    row.append(header);
+    if (author.bio) {
+      const bio = document.createElement("p");
+      bio.textContent = author.bio;
+      row.append(bio);
+    }
+    return row;
+  }
+
   async function refresh(): Promise<void> {
     const id = ++serial;
     const items: HTMLElement[] = [];
@@ -124,13 +163,17 @@ export function bindModeration(root: HTMLElement): (visible: boolean) => void {
         const page = await request(`${presentationURL}?status=${tab}&cursor=${cursor}`) as Page;
         if (serial !== id || root.hidden) {return;}
         if (i && session !== page.session) {pages = 1; return refresh();}
+        if (session !== page.session) {
+          root.querySelector("details")!.open = !page.session;
+        }
         session = page.session;
         sessionButton.disabled = false;
         sessionButton.textContent = session ? "Завершить презентацию" : "Начать презентацию";
         for (const post of page.posts) {
           const old = list.querySelector<HTMLElement>(`[data-version="${page.versions[post.uid]}"]`);
-          items.push(old ?? card(post, page));
+          items.push(card(post, page, old));
         }
+        for (const author of page.users ?? []) {items.push(userCard(author));}
         for (const [author, label] of Object.entries(page.blocked ?? {})) {
           const row = document.createElement("article");
           row.textContent = label;
@@ -147,7 +190,7 @@ export function bindModeration(root: HTMLElement): (visible: boolean) => void {
       items.forEach((item, index) => {
         if (list.children[index] !== item) {list.insertBefore(item, list.children[index] ?? null);}
       });
-      status.textContent = !session ? "После запуска сюда поступят новые публикации." :
+      status.textContent = !session && tab !== "users" ? "После запуска сюда поступят новые публикации." :
         items.length ? "" : "Здесь пока пусто";
     } catch (cause) {error(cause);}
   }
@@ -188,9 +231,14 @@ export function bindModeration(root: HTMLElement): (visible: boolean) => void {
     void target().catch(error);
     void refresh();
     let previous = "";
+    let refreshed = 0;
     stop = watchPresentation(false, data => {
       const key = data.session + data.revision;
-      if (key !== previous) {previous = key; void refresh();}
+      if (key !== previous || Date.now() - refreshed > 9000) {
+        previous = key;
+        refreshed = Date.now();
+        void refresh();
+      }
     }, () => {previous = ""; status.textContent = "Восстанавливаем соединение…";});
   };
 }

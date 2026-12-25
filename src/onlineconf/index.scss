@@ -203,9 +203,10 @@
 .onlineconf__button_primary,
 .onlineconf__navigation .onlineconf__button[aria-pressed="true"] {
   background: var(--color-link);
-  color: var(--color-text-inverse);
+  color: var(--color-surface);
 
   &:hover {
+    color: var(--color-text-inverse);
     background: #302db6;
   }
 }
@@ -411,7 +412,12 @@
   }
 
   header img { border-radius: 50%; object-fit: cover; }
-  header strong { flex: 1; }
+  header strong { flex: 1 1 120px; }
+  summary { cursor: pointer; font: var(--font-body-strong); }
+  &__target { margin-top: 16px; }
+  @media (max-width: 520px) {
+    header button { width: 100%; }
+  }
   p { white-space: pre-wrap; margin: 12px 0 0; }
   a { display: block; color: var(--color-link); }
   a img, video {

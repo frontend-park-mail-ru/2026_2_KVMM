@@ -1,9 +1,17 @@
+import { bindModeration } from "./moderation";
 import { bindStickerAdmin } from "./stickers";
 import { listEntries, redirectOnAccessDenied } from "./api";
 import type { Entry } from "./api";
 import { bindAdminManager } from "./admins";
 import { bindEntryEditor } from "./editor";
 import "./index.scss";
+
+const theme = window.matchMedia("(prefers-color-scheme: dark)");
+const syncTheme = (): void => {
+  document.documentElement.dataset.theme = theme.matches ? "dark" : "light";
+};
+theme.addEventListener("change", syncTheme);
+syncTheme();
 
 const KIND_LABEL: Record<Entry["kind"], string> = {
   config: "Конфиг",
@@ -93,7 +101,6 @@ if (filters && table && status && retry && create && editor) {
   void refreshEntries();
 }
 
-import { bindModeration } from "./moderation";
 const moderation = document.getElementById("onlineconf-moderation")!;
 const showModeration = document.getElementById("onlineconf-show-moderation")!;
 const toggleModeration = bindModeration(moderation);

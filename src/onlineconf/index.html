@@ -27,6 +27,8 @@
           <h2 class="onlineconf__section-title">Презентация</h2>
           <button type="button" class="onlineconf__button" data-session disabled>Начать презентацию</button>
         </div>
+        <details class="moderation__settings" open>
+          <summary>Аккаунт для показа</summary>
         <form class="moderation__target">
           <label class="onlineconf__field">UUID аккаунта на экране
             <input name="profile" placeholder="UUID из ссылки на профиль" autocomplete="off" />
@@ -34,9 +36,11 @@
           <button class="onlineconf__button" type="submit">Сохранить</button>
         </form>
         <p>После назначения подождите 15 секунд и обновите ленту этого аккаунта перед показом. Пустое поле отключает фильтр.</p>
+        </details>
         <nav class="onlineconf__navigation" aria-label="Модерация">
           <button class="onlineconf__button" data-tab="pending" aria-pressed="true">На проверке</button>
           <button class="onlineconf__button" data-tab="approved" aria-pressed="false">Одобренные</button>
+          <button class="onlineconf__button" data-tab="users" aria-pressed="false">Пользователи</button>
           <button class="onlineconf__button" data-tab="blocked" aria-pressed="false">Заблокированные авторы</button>
         </nav>
         <p role="status"></p>
