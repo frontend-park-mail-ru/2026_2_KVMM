@@ -15,7 +15,8 @@ export function mediaPreview(kind: "image" | "video", url: string, label: string
       <img class="${className}" src="${src}" alt="${escapeHtml(label)}" loading="lazy">
     </button>`;
   }
-  return `<video class="${className}" src="${src}" controls preload="metadata" playsinline></video>`;
+  const videoSrc = escapeHtml(`${url.split("#", 1)[0]}#t=0.001`);
+  return `<video class="${className}" src="${videoSrc}" controls preload="metadata" playsinline></video>`;
 }
 
 function openViewer(source: HTMLImageElement): void {
